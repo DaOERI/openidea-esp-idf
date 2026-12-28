@@ -1,0 +1,149 @@
+{
+  "commands": [
+    {
+      "id": "create-project",
+      "category": "project",
+      "syntax": "idf.py create-project <name> [--path <dir>] [--cpp]",
+      "summary": "Create a new blank ESP-IDF project skeleton with a main component.",
+      "args": [
+        { "flag": "<name>", "required": true, "desc": "Project name; also the main function file name", "placeholder": "my_project" },
+        { "flag": "--path", "required": false, "desc": "Parent directory for the new project (absolute WSL2 path)", "placeholder": "~/esp/projects" },
+        { "flag": "--cpp", "required": false, "desc": "Generate main/<name>.cpp instead of .c; app_main keeps C linkage via extern \"C\"", "placeholder": "" }
+      ],
+      "example": "idf.py create-project hello_world --path ~/esp/projects",
+      "warns": []
+    },
+    {
+      "id": "set-target",
+      "category": "project",
+      "syntax": "idf.py set-target <target>",
+      "summary": "Set the target chip for the current project.",
+      "args": [
+        { "flag": "<target>", "required": true, "desc": "Target chip id", "placeholder": "esp32s3" }
+      ],
+      "example": "idf.py set-target esp32s3",
+      "warns": [
+        "Deletes the build/ directory and regenerates sdkconfig — all menuconfig changes are lost.",
+        "A newly created project has no target set; the first build will fail until set-target runs."
+      ]
+    },
+    {
+      "id": "build",
+      "category": "build",
+      "syntax": "idf.py build",
+      "summary": "Build the project; also generates build/compile_commands.json used by clangd.",
+      "args": [],
+      "example": "idf.py build",
+      "warns": []
+    },
+    {
+      "id": "clean",
+      "category": "build",
+      "syntax": "idf.py clean",
+      "summary": "Delete build output files but keep the configuration.",
+      "args": [],
+      "example": "idf.py clean",
+      "warns": []
+    },
+    {
+      "id": "fullclean",
+      "category": "build",
+      "syntax": "idf.py fullclean",
+      "summary": "Delete the entire build/ directory including configuration.",
+      "args": [],
+      "example": "idf.py fullclean",
+      "warns": ["Removes build/ entirely; the next build re-runs the full CMake configure from scratch."]
+    },
+    {
+      "id": "flash",
+      "category": "flash",
+      "syntax": "idf.py -p <port> [-b <baud>] flash",
+      "summary": "Build (if needed) and flash the app binary to the chip over serial.",
+      "args": [
+        { "flag": "-p", "required": false, "desc": "Serial port inside WSL2 (auto-detected when empty)", "placeholder": "/dev/ttyUSB0" },
+        { "flag": "-b", "required": false, "desc": "Flash baud rate", "placeholder": "921600" }
+      ],
+      "example": "idf.py -p /dev/ttyUSB0 -b 921600 flash",
+      "warns": []
+    },
+    {
+      "id": "monitor",
+      "category": "flash",
+      "syntax": "idf.py -p <port> monitor",
+      "summary": "Open the serial monitor; press Ctrl-] to quit.",
+      "args": [
+        { "flag": "-p", "required": false, "desc": "Serial port inside WSL2 (auto-detected when empty)", "placeholder": "/dev/ttyUSB0" }
+      ],
+      "example": "idf.py -p /dev/ttyUSB0 monitor",
+      "warns": []
+    },
+    {
+      "id": "menuconfig",
+      "category": "config",
+      "syntax": "idf.py menuconfig",
+      "summary": "Interactive text-mode configuration editor; runs in a terminal (PTY).",
+      "args": [],
+      "example": "idf.py menuconfig",
+      "warns": []
+    },
+    {
+      "id": "add-dependency",
+      "category": "components",
+      "syntax": "idf.py add-dependency \"<namespace/name[=version]>\" [--component=<name>]",
+      "summary": "Add a managed component dependency to idf_component.yml (component manager).",
+      "args": [
+        { "flag": "<spec>", "required": true, "desc": "Dependency spec; omitted version means any (*)", "placeholder": "espressif/mdns=^1.2" },
+        { "flag": "--component", "required": false, "desc": "Target component owning the manifest (default: main)", "placeholder": "main" }
+      ],
+      "example": "idf.py add-dependency \"espressif/mdns=^1.2\"",
+      "warns": []
+    },
+    {
+      "id": "reconfigure",
+      "category": "components",
+      "syntax": "idf.py reconfigure",
+      "summary": "Re-run CMake configure and let the component manager recompute the dependency tree.",
+      "args": [],
+      "example": "idf.py reconfigure",
+      "warns": []
+    },
+    {
+      "id": "size",
+      "category": "analysis",
+      "syntax": "idf.py size",
+      "summary": "Print app firmware size summary (RAM/flash usage per section).",
+      "args": [],
+      "example": "idf.py size",
+      "warns": []
+    },
+    {
+      "id": "size-components",
+      "category": "analysis",
+      "syntax": "idf.py size-components",
+      "summary": "Break firmware size down per component/library.",
+      "args": [],
+      "example": "idf.py size-components",
+      "warns": []
+    },
+    {
+      "id": "size-files",
+      "category": "analysis",
+      "syntax": "idf.py size-files",
+      "summary": "Break firmware size down per source file.",
+      "args": [],
+      "example": "idf.py size-files",
+      "warns": []
+    },
+    {
+      "id": "create-component",
+      "category": "components",
+      "syntax": "idf.py create-component <name>",
+      "summary": "Scaffold a new component inside the current project.",
+      "args": [
+        { "flag": "<name>", "required": true, "desc": "Component name", "placeholder": "my_driver" }
+      ],
+      "example": "idf.py create-component my_driver",
+      "warns": []
+    }
+  ]
+}

@@ -1,0 +1,123 @@
+id = "espressif.esp-idf"
+name = "ESP-IDF"
+version = "0.1.0"
+description = "ESP-IDF visual assistant for SSH/WSL2 remote development: idf.py command reference, new project wizard, component dependency manager, esp-clang installer and peripheral cheat sheets."
+authors = ["DaoEri"]
+categories = ["tools", "frameworks"]
+icon = "icon.svg"
+engines.openidea = "^1.26"
+wasm = "dist/plugin.wasm"
+activation = [
+  "on-command:*",
+  "on-view:dashboard",
+  "on-event:files-changed",
+  "on-event:settings-changed",
+]
+
+[capabilities]
+required = ["project.read", "process:bash", "storage"]
+optional = ["project.write", "clipboard", "events"]
+
+[capabilities.reasons]
+"project.read" = "Read sdkconfig, idf_component.yml and project sources to show targets, dependencies and peripheral cheatsheets."
+"process:bash" = "Run idf.py and idf_tools.py inside WSL2 through a shell wrapper that sources the ESP-IDF environment."
+"storage" = "Cache the detected IDF_PATH and IDF_TOOLS_PATH between sessions."
+"project.write" = "Edit main/idf_component.yml when removing a dependency (with automatic rollback)."
+"clipboard" = "Copy peripheral headers, code skeletons and the clangd configuration snippet."
+"events" = "Refresh targets and the dependency list when sdkconfig or idf_component.yml changes on disk."
+
+[[contributes.commands]]
+id = "open"
+title = "ESP-IDF: Open Dashboard"
+category = "ESP-IDF"
+
+[[contributes.commands]]
+id = "new-project"
+title = "ESP-IDF: New Project…"
+category = "ESP-IDF"
+
+[[contributes.commands]]
+id = "set-target"
+title = "ESP-IDF: Set Target Chip…"
+category = "ESP-IDF"
+
+[[contributes.commands]]
+id = "build"
+title = "ESP-IDF: Build"
+category = "ESP-IDF"
+
+[[contributes.commands]]
+id = "flash"
+title = "ESP-IDF: Flash"
+category = "ESP-IDF"
+
+[[contributes.commands]]
+id = "monitor"
+title = "ESP-IDF: Open Serial Monitor"
+category = "ESP-IDF"
+
+[[contributes.commands]]
+id = "menuconfig"
+title = "ESP-IDF: Menuconfig"
+category = "ESP-IDF"
+
+[[contributes.commands]]
+id = "reconfigure"
+title = "ESP-IDF: Reconfigure"
+category = "ESP-IDF"
+
+[[contributes.commands]]
+id = "add-dependency"
+title = "ESP-IDF: Add Component Dependency…"
+category = "ESP-IDF"
+
+[[contributes.commands]]
+id = "install-clangd"
+title = "ESP-IDF: Install esp-clang / Locate clangd Path"
+category = "ESP-IDF"
+
+[[contributes.commands]]
+id = "reload-env"
+title = "ESP-IDF: Re-detect ESP-IDF Environment"
+category = "ESP-IDF"
+
+[[contributes.commands]]
+id = "fix-usb"
+title = "ESP-IDF: Fix USB Flashing Environment (espfix)"
+category = "ESP-IDF"
+
+[[contributes.keymaps]]
+command = "open"
+key = "Ctrl+Alt+E"
+mac = "Meta+Alt+E"
+
+[[contributes.views]]
+id = "dashboard"
+title = "ESP-IDF"
+location = "bottom"
+group = "esp-idf"
+web = "web/index.html"
+
+[[contributes.dialogs]]
+id = "new-project"
+title = "New ESP-IDF Project"
+web = "web/new-project.html"
+width = 560
+height = 440
+
+[[contributes.dialogs]]
+id = "add-dependency"
+title = "Add Component Dependency"
+web = "web/add-dependency.html"
+width = 500
+height = 330
+
+[[contributes.settings]]
+schema = "settings.schema.json"
+title = "ESP-IDF"
+
+[[contributes.statusBar]]
+id = "target"
+text = "ESP-IDF"
+tooltip = "Current ESP-IDF target — click to open the dashboard"
+command = "open"

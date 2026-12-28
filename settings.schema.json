@@ -1,0 +1,38 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ESP-IDF",
+  "type": "object",
+  "properties": {
+    "idfPath": {
+      "type": "string",
+      "default": "",
+      "title": "IDF_PATH",
+      "description": "ESP-IDF root directory: absolute LINUX path inside WSL2 with forward slashes, containing export.sh — e.g. /home/dev/esp/esp-idf-v5.4.1/esp-idf-v5.4.1. Do NOT paste \\\\wsl.localhost\\... or backslash paths (they are auto-converted, but the Linux path is what gets validated). Empty = auto-detect."
+    },
+    "idfToolsPath": {
+      "type": "string",
+      "default": "",
+      "title": "IDF_TOOLS_PATH",
+      "description": "ESP-IDF tools install directory, defaults to ~/.espressif"
+    },
+    "flashPort": {
+      "type": "string",
+      "default": "",
+      "title": "Serial port",
+      "description": "Fallback serial device inside WSL2, e.g. /dev/ttyUSB0. Prefer picking the port with the click-to-select list in the dashboard header (/dev/ttyUSB*, /dev/ttyACM*); a port picked there overrides this value. Empty = auto-detect."
+    },
+    "flashBaud": {
+      "type": "string",
+      "default": "921600",
+      "title": "Flash baud rate",
+      "description": "Baud rate used by idf.py flash, e.g. 921600 or 115200"
+    },
+    "defaultTarget": {
+      "type": "string",
+      "default": "esp32",
+      "title": "Default target chip",
+      "description": "Preselected when creating projects or when sdkconfig is missing",
+      "enum": ["esp32", "esp32s2", "esp32s3", "esp32c3", "esp32c6", "esp32h2"]
+    }
+  }
+}

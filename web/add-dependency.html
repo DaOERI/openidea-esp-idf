@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Add Component Dependency</title>
+<style>
+  :root { font-family: var(--openidea-font-ui); font-size: var(--openidea-font-size); }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px 18px; background: transparent; color: var(--openidea-fg); }
+  h3 { margin: 0 0 4px; font-size: 13px; }
+  p.hint { margin: 0 0 14px; font-size: 12px; color: var(--openidea-fg-muted); }
+  .row { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+  .row label { width: 110px; flex: none; font-size: 12px; }
+  input[type=text] {
+    flex: 1; background: var(--openidea-bg-input); border: 1px solid var(--openidea-border);
+    border-radius: 6px; padding: 5px 8px; font-size: 12px; color: inherit; font-family: inherit;
+  }
+  .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  button { font: inherit; cursor: pointer; border-radius: 6px; padding: 5px 14px; font-size: 12px; }
+  .primary { background: var(--openidea-accent); color: var(--openidea-fg-on-accent); border: none; }
+  .plain { background: transparent; border: 1px solid var(--openidea-border); color: var(--openidea-fg); }
+  .error { color: var(--openidea-danger); font-size: 12px; min-height: 16px; margin: 6px 0 0; }
+  .mono { font-family: var(--openidea-font-mono); }
+</style>
+</head>
+<body>
+  <h3>添加组件依赖</h3>
+  <p class="hint">执行 <span class="mono">idf.py add-dependency</span>，写入 <span class="mono">main/idf_component.yml</span>；版本省略时为 <span class="mono">*</span>（任意版本）。</p>
+
+  <div class="row"><label for="spec">依赖 *</label>
+    <input type="text" id="spec" placeholder="espressif/mdns=^1.2" autofocus></div>
+  <div class="row"><label for="component">目标组件</label>
+    <input type="text" id="component" placeholder="main（默认）"></div>
+  <p class="error" id="err"></p>
+
+  <div class="actions">
+    <button class="plain" id="cancel">取消</button>
+    <button class="primary" id="add">添加依赖</button>
+  </div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const send = o => openidea.postMessage(JSON.stringify(Object.assign({ v: 1 }, o)));
+
+$("spec").addEventListener("input", () => { $("err").textContent = ""; });
+$("add").onclick = () => {
+  const spec = $("spec").value.trim();
+  if (!/^[\w.-]+\/[\w.-]+(=\S+)?$/.test(spec)) {
+    $("err").textContent = "格式应为 命名空间/组件名[=版本]，如 espressif/mdns=^1.2";
+    return;
+  }
+  send({ op: "add-dep", spec, component: $("component").value.trim() || null });
+  openidea.dialog.close();
+};
+$("cancel").onclick = () => openidea.dialog.close();
+</script>
+</body>
+</html>

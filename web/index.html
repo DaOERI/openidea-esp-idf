@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>ESP-IDF</title>
+<style>
+  :root { font-family: var(--openidea-font-ui); font-size: var(--openidea-font-size); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: transparent; color: var(--openidea-fg); }
+  body { display: flex; flex-direction: column; min-height: 100%; }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  .muted { color: var(--openidea-fg-muted); }
+  .mono { font-family: var(--openidea-font-mono); }
+
+  header { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--openidea-border); flex: none; }
+  header h1 { font-size: 13px; font-weight: 500; margin: 0 8px 0 0; }
+  .chip { font-size: 12px; padding: 2px 8px; border: 1px solid var(--openidea-border); border-radius: 99px; white-space: nowrap; }
+  .chip.ok { color: var(--openidea-success); border-color: var(--openidea-success); }
+  .chip.bad { color: var(--openidea-danger); border-color: var(--openidea-danger); }
+  .chip.warn { color: var(--openidea-warning); border-color: var(--openidea-warning); }
+  .chip select { border: none; background: transparent; padding: 0 0 0 4px; width: auto; max-width: 240px; font-size: 12px;
+                 font-family: var(--openidea-font-mono); vertical-align: middle; }
+  .chip select:focus { outline: none; }
+  .grow { flex: 1; }
+  .btn { background: var(--openidea-bg-input); border: 1px solid var(--openidea-border); border-radius: 6px; padding: 3px 10px; font-size: 12px; }
+  .btn:hover { background: var(--openidea-bg-hover); }
+  .btn.primary { background: var(--openidea-accent); border-color: transparent; color: var(--openidea-fg-on-accent); }
+  .btn.danger { color: var(--openidea-danger); border-color: var(--openidea-danger); }
+  .btn:disabled { opacity: .45; cursor: default; }
+
+  nav { display: flex; gap: 2px; padding: 0 8px; border-bottom: 1px solid var(--openidea-border); flex: none; }
+  nav button { background: none; border: none; padding: 7px 12px; font-size: 12px; color: var(--openidea-fg-muted); border-bottom: 2px solid transparent; }
+  nav button.active { color: var(--openidea-fg); border-bottom-color: var(--openidea-accent); }
+
+  main { flex: 1; overflow: auto; padding: 12px 14px; }
+  section[hidden] { display: none; }
+  .cols { display: flex; gap: 14px; height: 100%; }
+  .col-list { width: 170px; flex: none; overflow: auto; }
+  .col-list button { display: block; width: 100%; text-align: left; background: none; border: none; padding: 6px 8px; border-radius: 6px; font-size: 12px; color: var(--openidea-fg-muted); }
+  .col-list button.active, .col-list button:hover { background: var(--openidea-bg-hover); color: var(--openidea-fg); }
+  .col-list .group { font-size: 11px; font-weight: 500; padding: 8px 8px 3px; color: var(--openidea-fg-muted); }
+  .col-main { flex: 1; overflow: auto; min-width: 0; }
+
+  .card { border: 1px solid var(--openidea-border); border-radius: 8px; padding: 12px 14px; margin-bottom: 10px; background: var(--openidea-bg-elevated); }
+  .card h3 { margin: 0 0 8px; font-size: 13px; }
+  .card .syntax { font-family: var(--openidea-font-mono); font-size: 12px; padding: 6px 8px; background: var(--openidea-bg-input); border-radius: 6px; margin: 4px 0 8px; overflow-x: auto; white-space: pre-wrap; }
+  .card .example { font-family: var(--openidea-font-mono); font-size: 12px; padding: 6px 8px; background: var(--openidea-bg-input); border-radius: 6px; margin: 6px 0; white-space: pre-wrap; }
+  table { border-collapse: collapse; font-size: 12px; width: 100%; }
+  th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--openidea-border); vertical-align: top; }
+  th { color: var(--openidea-fg-muted); font-weight: 500; }
+  .warn-box { border: 1px solid var(--openidea-warning); color: var(--openidea-warning); border-radius: 6px; padding: 6px 10px; font-size: 12px; margin: 6px 0; }
+  .argrow { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
+  .argrow .flag { font-family: var(--openidea-font-mono); font-size: 12px; min-width: 110px; }
+  .argrow input { flex: 1; }
+  input[type=text], select { background: var(--openidea-bg-input); border: 1px solid var(--openidea-border); border-radius: 6px; padding: 4px 8px; font-size: 12px; width: 100%; }
+  .actions { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+
+  pre.code { font-family: var(--openidea-font-mono); font-size: 12px; background: var(--openidea-bg-input); border-radius: 8px; padding: 10px 12px; overflow: auto; margin: 8px 0; white-space: pre; }
+
+  .empty { color: var(--openidea-fg-muted); font-size: 12px; padding: 20px; text-align: center; }
+
+  #drawer { border-top: 1px solid var(--openidea-border); flex: none; }
+  #drawer .bar { display: flex; align-items: center; gap: 8px; padding: 4px 12px; font-size: 12px; color: var(--openidea-fg-muted); }
+  #drawer .badge { padding: 1px 8px; border-radius: 99px; font-size: 11px; }
+  #drawer .badge.running { background: var(--openidea-accent); color: var(--openidea-fg-on-accent); }
+  #drawer .badge.ok { background: var(--openidea-success); color: var(--openidea-bg); }
+  #drawer .badge.fail { background: var(--openidea-danger); color: var(--openidea-bg); }
+  #out { max-height: 160px; overflow: auto; margin: 0; padding: 6px 12px; font-family: var(--openidea-font-mono); font-size: 11px; white-space: pre-wrap; border-top: 1px solid var(--openidea-border); }
+
+  #toasts { position: absolute; right: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 6px; max-width: 420px; z-index: 5; }
+  .toast { border-radius: 8px; padding: 8px 12px; font-size: 12px; border: 1px solid var(--openidea-border); background: var(--openidea-bg-elevated); box-shadow: 0 2px 8px rgba(0,0,0,.25); white-space: pre-wrap; }
+  .toast.error { border-color: var(--openidea-danger); color: var(--openidea-danger); }
+  .toast.warning { border-color: var(--openidea-warning); color: var(--openidea-warning); }
+  .toast.ok { border-color: var(--openidea-success); color: var(--openidea-success); }
+  details summary { cursor: pointer; font-size: 12px; color: var(--openidea-fg-muted); }
+  .fnrow { display: flex; gap: 8px; font-size: 12px; padding: 3px 0; }
+  .fnrow .sig { font-family: var(--openidea-font-mono); flex: 1; }
+  .fnrow .desc { color: var(--openidea-fg-muted); flex: 1; }
+</style>
+</head>
+<body>
+<header>
+  <h1>ESP-IDF</h1>
+  <span class="chip" id="envChip">环境检测中…</span>
+  <span class="chip" id="targetChip">target ?</span>
+  <span class="chip" id="portBox" title="WSL2 串口（usbipd attach 后点“刷新串口”）">
+    <span class="muted">port</span><select id="portSel" aria-label="烧录串口"></select>
+  </span>
+  <button class="btn" id="portRefresh" title="重新扫描 WSL2 中的 USB 串口（/dev/ttyUSB*、/dev/ttyACM*）">刷新串口</button>
+  <span class="chip" id="usbChip" title="USB 串口权限">USB ?</span>
+  <button class="btn" id="usbFixBtn" title="向 ~/.bashrc 加入 alias espfix，并立即执行 sudo chmod 666 /dev/ttyUSB* /dev/ttyACM*；每次烧录前也会自动执行">一键修复 USB 烧录环境</button>
+  <span class="chip" id="baudChip">@921600</span>
+  <span class="grow"></span>
+  <button class="btn" id="refreshBtn">重新检测环境</button>
+</header>
+
+<nav>
+  <button data-tab="cmds" class="active">命令参考</button>
+  <button data-tab="newproj">新建工程</button>
+  <button data-tab="deps">组件依赖</button>
+  <button data-tab="clangd">esp-clang</button>
+  <button data-tab="periph">外设速查</button>
+</nav>
+
+<main>
+  <section id="tab-cmds">
+    <div class="cols">
+      <div class="col-list" id="cmdList"></div>
+      <div class="col-main" id="cmdDetail"><div class="empty">选择左侧命令查看详情</div></div>
+    </div>
+  </section>
+
+  <section id="tab-newproj" hidden>
+    <div class="card" style="max-width:560px">
+      <h3>新建空白 ESP-IDF 工程</h3>
+      <p class="muted" style="font-size:12px">在 WSL2 中执行 <span class="mono">idf.py create-project</span>；目标目录为 WSL2 文件系统内的绝对路径。</p>
+      <div class="argrow"><span class="flag">工程名 *</span><input type="text" id="npName" placeholder="hello_world"></div>
+      <div class="argrow"><span class="flag">目标目录 *</span><input type="text" id="npPath" placeholder="~/esp/projects"></div>
+      <div class="argrow"><span class="flag">目标芯片</span><select id="npTarget"></select></div>
+      <div class="argrow"><span class="flag"></span><label style="font-size:12px"><input type="checkbox" id="npCpp"> 使用 C++（生成 .cpp，app_main 保持 C 链接）</label></div>
+      <div class="argrow"><span class="flag"></span><label style="font-size:12px"><input type="checkbox" id="npOpen" checked> 完成后在 IDE 中打开</label></div>
+      <div class="warn-box" id="npWarn" hidden></div>
+      <div class="actions">
+        <button class="btn primary" id="npCreate">创建工程</button>
+        <span class="muted" style="font-size:11px">set-target 会清除 build 并重新生成 sdkconfig</span>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-deps" hidden>
+    <div class="card" style="max-width:760px">
+      <h3>当前项目组件依赖（main/idf_component.yml）</h3>
+      <div id="depsTable"></div>
+      <div class="actions">
+        <input type="text" id="depSpec" placeholder="namespace/name[=version]，如 espressif/mdns=^1.2" style="max-width:340px">
+        <button class="btn primary" id="depAdd">添加依赖</button>
+        <button class="btn" id="depAddDialog">打开添加对话框</button>
+      </div>
+      <p class="muted" style="font-size:11px">添加通过 idf.py add-dependency 完成；版本省略时为 *（任意版本）。</p>
+    </div>
+  </section>
+
+  <section id="tab-clangd" hidden>
+    <div class="card" style="max-width:760px">
+      <h3>esp-clang / clangd 语言服务器</h3>
+      <div id="clangdStatus"></div>
+      <div class="actions">
+        <button class="btn primary" id="clangdInstall">安装 / 重新定位 esp-clang</button>
+        <button class="btn" id="clangdCopySnippet">复制配置片段</button>
+      </div>
+      <p class="muted" style="font-size:11px">
+        定位失败的可能原因：网络（下载源不可达）、权限（~/.espressif 不可写）、IDF 版本不含该工具（&lt; v5.1）。<br>
+        使用 clangd 建议：先成功 build 一次以生成 build/compile_commands.json；并保留 --query-driver=** 以允许其调用交叉编译器。
+      </p>
+    </div>
+  </section>
+
+  <section id="tab-periph">
+    <div class="cols">
+      <div class="col-list" id="periphList"></div>
+      <div class="col-main" id="periphDetail"><div class="empty">选择左侧外设查看速查卡</div></div>
+    </div>
+  </section>
+</main>
+
+<div id="drawer" hidden>
+  <div class="bar">
+    <span class="badge" id="execBadge">运行中</span>
+    <span class="mono" id="execCommand"></span>
+    <span class="muted" id="execExit"></span>
+    <span class="grow"></span>
+    <button class="btn" id="execToggle">收起</button>
+  </div>
+  <pre id="out"></pre>
+</div>
+
+<div id="toasts"></div>
+
+<script>
+"use strict";
+const send = o => openidea.postMessage(JSON.stringify(Object.assign({ v: 1 }, o)));
+let snap = null;
+let activeCmd = null;
+let activePeriph = null;
+let drawerOpen = true;
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function toast(text, level) {
+  const el = document.createElement("div");
+  el.className = "toast " + (level || "");
+  el.textContent = text;
+  $("toasts").appendChild(el);
+  setTimeout(() => el.remove(), level === "error" ? 15000 : 6000);
+}
+
+document.querySelectorAll("nav button").forEach(b => {
+  b.onclick = () => {
+    document.querySelectorAll("nav button").forEach(x => x.classList.remove("active"));
+    b.classList.add("active");
+    for (const s of document.querySelectorAll("main > section")) s.hidden = s.id !== "tab-" + b.dataset.tab;
+  };
+});
+
+/* ---------------- header / snapshot ---------------- */
+function renderHeader() {
+  if (!snap) return;
+  const env = snap.env || {};
+  const chip = $("envChip");
+  if (env.ok) { chip.textContent = "IDF " + env.idfPath; chip.className = "chip ok"; chip.title = "来源：" + env.source; }
+  else if (env.ok === false) { chip.textContent = "环境未找到"; chip.className = "chip bad"; chip.title = env.error || ""; }
+  else { chip.textContent = "环境检测中…"; chip.className = "chip"; }
+  $("targetChip").textContent = "target " + (snap.target || "?");
+  $("baudChip").textContent = "@" + (snap.baud || "921600");
+
+  // 串口下拉：来自 WSL2 的 /dev/ttyUSB*、/dev/ttyACM*
+  const sel = $("portSel");
+  const ports = snap.ports || [];
+  const cur = snap.port || "";
+  const opts = [];
+  if (ports.length) {
+    for (const p of ports) {
+      opts.push(`<option value="${esc(p.device)}">${esc(p.device)}${p.desc ? " — " + esc(p.desc) : ""}</option>`);
+    }
+    if (cur && !ports.some(p => p.device === cur)) {
+      opts.push(`<option value="${esc(cur)}">${esc(cur)}（当前选择，未检测到）</option>`);
+    }
+    opts.push(`<option value="">（不指定，交给 idf.py 自动选择）</option>`);
+  } else {
+    opts.push(`<option value="${cur ? esc(cur) : ""}">${cur ? esc(cur) + "（未检测到）" : "未发现 USB 串口"}</option>`);
+    if (cur) opts.push(`<option value="">（不指定）</option>`);
+  }
+  sel.innerHTML = opts.join("");
+  sel.value = cur;
+  if (sel.value !== cur && sel.options.length) sel.value = sel.options[0].value;
+  $("portBox").title = ports.length
+    ? "WSL2 已挂载的串口，点击选择"
+    : "WSL2 里没有串口：先在 Windows 侧 usbipd attach --wsl --busid <ID>；并确认用户在 dialout 组";
+
+  // USB 烧录权限：alias espfix 是否已写入 ~/.bashrc，以及各串口当前是否可写
+  const usb = snap.usb || {};
+  const usbDevs = usb.devices || [];
+  const usbChipEl = $("usbChip");
+  if (!usbDevs.length) {
+    usbChipEl.textContent = "USB 无串口";
+    usbChipEl.className = "chip";
+    usbChipEl.title = "WSL2 里没有 /dev/ttyUSB* 或 /dev/ttyACM*（usbipd attach 后点“刷新串口”）\n" +
+      (usb.aliasPresent ? "alias espfix 已写入 ~/.bashrc" : "alias espfix 尚未写入 ~/.bashrc");
+  } else if (usbDevs.every(d => d.writable)) {
+    usbChipEl.textContent = "USB 可烧录";
+    usbChipEl.className = "chip ok";
+    usbChipEl.title = "串口设备当前用户可写：\n" + usbDevs.map(d => d.device + " ✓").join("\n") + "\n" +
+      (usb.aliasPresent ? "alias espfix 已写入 ~/.bashrc" : "alias espfix 尚未写入 ~/.bashrc");
+  } else {
+    usbChipEl.textContent = "USB 权限未修复";
+    usbChipEl.className = "chip warn";
+    usbChipEl.title = "以下串口当前用户不可写，烧录前会自动执行 espfix：\n" +
+      usbDevs.map(d => d.device + (d.writable ? " ✓" : " ✗")).join("\n") + "\n" +
+      (usb.aliasPresent ? "alias espfix 已写入 ~/.bashrc" : "点“一键修复 USB 烧录环境”写入 alias espfix");
+  }
+  $("usbFixBtn").title = (usb.aliasPresent ? "alias espfix 已写入 ~/.bashrc" : "将把 alias espfix 写入 ~/.bashrc") +
+    "\n点击后立即执行：sudo chmod 666 /dev/ttyUSB* /dev/ttyACM*；每次烧录前也会自动执行";
+}
+
+function renderDeps() {
+  const box = $("depsTable");
+  if (!snap || !snap.deps) { box.innerHTML = ""; return; }
+  if (!snap.deps.exists) {
+    box.innerHTML = '<div class="empty">未找到 main/idf_component.yml —— 添加第一个依赖后组件管理器会自动创建它。</div>';
+    return;
+  }
+  const rows = (snap.deps.entries || []).map((d, i) => `
+    <tr><td class="mono">${esc(d.name)}</td><td class="mono">${esc(d.spec)}</td>
+    <td><button class="btn danger" data-rm="${esc(d.name)}">移除依赖</button></td></tr>`).join("");
+  box.innerHTML = `<table><tr><th>依赖</th><th>版本约束</th><th></th></tr>${rows || '<tr><td colspan="3" class="empty">dependencies 为空</td></tr>'}</table>`;
+  box.querySelectorAll("button[data-rm]").forEach(b => {
+    b.onclick = () => {
+      const dep = b.dataset.rm;
+      const cell = b.parentElement;
+      cell.innerHTML = `<button class="btn danger" data-go="0" title="编辑 idf_component.yml、删除 dependencies.lock 并执行 reconfigure 同步依赖树">确认移除</button>
+        <button class="btn danger" data-go="1" title="另外删除 managed_components/${esc(dep)}（若被手动修改过会丢失）">移除并清理 managed_components</button>
+        <button class="btn">取消</button>`;
+      cell.querySelectorAll("button[data-go]").forEach(go => {
+        go.onclick = () => {
+          send({ op: "remove-dep", dep, purgeManaged: go.dataset.go === "1" });
+          toast("正在移除 " + dep + "：编辑 idf_component.yml → 删除 dependencies.lock → reconfigure …", "warning");
+          openDrawer("remove dependency " + dep);
+        };
+      });
+      cell.querySelector("button:not([data-go])").onclick = () => renderDeps();
+    };
+  });
+}
+
+function renderClangd() {
+  const box = $("clangdStatus");
+  if (!snap || !snap.clangd) { box.innerHTML = ""; return; }
+  const c = snap.clangd;
+  if (c.state === "ok") {
+    box.innerHTML = `<p style="font-size:12px">已定位 clangd（esp-clang）：</p>
+      <p class="mono" style="font-size:12px;color:var(--openidea-success)">${esc(c.path)}</p>
+      <p class="muted" style="font-size:11px">把下面的配置粘贴到 OpenIDEA 语言服务器(clangd)设置：</p>
+      <pre class="code" id="clangdSnippet">${esc(c.snippet)}</pre>`;
+  } else {
+    box.innerHTML = `<p class="muted" style="font-size:12px">尚未定位到 clangd。点击下方按钮安装 esp-clang（联网下载，可能需要几分钟）。</p>`;
+  }
+}
+
+/* simple two-step confirm for warns */
+let pendingConfirm = null;
+function twoStep(btn, warnText, fn) {
+  if (pendingConfirm === btn) { pendingConfirm = null; btn.classList.remove("danger"); btn.textContent = btn.dataset.label; fn(); return; }
+  if (pendingConfirm) { pendingConfirm.classList.remove("danger"); pendingConfirm.textContent = pendingConfirm.dataset.label; }
+  pendingConfirm = btn;
+  btn.classList.add("danger");
+  btn.textContent = "确认执行";
+  if (warnText) toast(warnText, "warning");
+}
+
+/* ---------------- commands tab ---------------- */
+function renderCmdList() {
+  const cats = {};
+  for (const c of (snap && snap.commands) || []) (cats[c.category] = cats[c.category] || []).push(c);
+  const labels = { project: "工程", build: "构建", flash: "烧录/监控", config: "配置", components: "组件", analysis: "体积分析" };
+  $("cmdList").innerHTML = Object.keys(cats).map(k =>
+    `<div class="group">${labels[k] || k}</div>` +
+    cats[k].map(c => `<button data-cmd="${esc(c.id)}">${esc(c.id)}</button>`).join("")).join("");
+  $("cmdList").querySelectorAll("button[data-cmd]").forEach(b => {
+    b.onclick = () => { activeCmd = b.dataset.cmd; renderCmdDetail(); };
+  });
+}
+
+function argValue(flag) {
+  const el = $("arg-" + CSS.escape(flag));
+  return el ? el.value.trim() : "";
+}
+
+function buildIdfArgs(cmd) {
+  // 收集卡片里的参数值
+  const vals = {};
+  for (const a of cmd.args || []) vals[a.flag] = argValue(a.flag);
+  const opt = f => vals[f] ? [f, vals[f]] : [];
+  const pos = f => vals[f] ? [vals[f]] : [];
+  // idf.py 语法：flash/monitor 的全局选项在子命令之前，其余为 子命令 + 参数
+  switch (cmd.id) {
+    case "flash":   return [...opt("-p"), ...opt("-b"), "flash"];
+    case "monitor": return [...opt("-p"), "monitor"];
+    default:
+      return [cmd.id, ...(cmd.args || []).flatMap(a => a.flag.startsWith("<") ? pos(a.flag) : opt(a.flag))];
+  }
+}
+
+function renderCmdDetail() {
+  const box = $("cmdDetail");
+  if (!snap) return;
+  $("cmdList").querySelectorAll("button").forEach(b => b.classList.toggle("active", b.dataset.cmd === activeCmd));
+  const cmd = (snap.commands || []).find(c => c.id === activeCmd);
+  if (!cmd) { box.innerHTML = '<div class="empty">选择左侧命令查看详情</div>'; return; }
+  const prefill = f => f === "-p" ? (snap.port || "") : f === "-b" ? (snap.baud || "") : "";
+  const args = (cmd.args || []).map(a => `
+    <div class="argrow"><span class="flag">${esc(a.flag)}${a.required ? " *" : ""}</span>
+    <input type="text" id="arg-${esc(a.flag)}" value="${esc(prefill(a.flag))}" placeholder="${esc(a.placeholder || a.desc)}" data-flag="${esc(a.flag)}">
+    <span class="muted" style="font-size:11px;max-width:280px">${esc(a.desc)}</span></div>`).join("");
+  const warns = (cmd.warns || []).map(w => `<div class="warn-box">⚠ ${esc(w)}</div>`).join("");
+  box.innerHTML = `
+    <div class="card">
+      <h3 class="mono">${esc(cmd.id)}</h3>
+      <p style="font-size:12px;margin:4px 0">${esc(cmd.summary)}</p>
+      <div class="syntax">${esc(cmd.syntax)}</div>
+      ${args}
+      ${warns}
+      <div class="example">示例：${esc(cmd.example)}</div>
+      <div class="actions">
+        <button class="btn primary" id="cmdExec">执行此命令</button>
+        <button class="btn" id="cmdCopy">复制示例</button>
+        <span class="muted" style="font-size:11px" id="cmdMode"></span>
+      </div>
+    </div>`;
+  const execBtn = $("cmdExec");
+  execBtn.dataset.label = "执行此命令";
+  execBtn.onclick = () => {
+    if (cmd.id === "create-project") { showTab("newproj"); $("npName").focus(); return; }
+    if (cmd.id === "add-dependency") { showTab("deps"); $("depSpec").focus(); return; }
+    // check required args
+    for (const a of cmd.args || []) {
+      if (a.required && !argValue(a.flag)) { toast("缺少必填参数：" + a.flag, "warning"); return; }
+    }
+    const args = buildIdfArgs(cmd);
+    const mode = (cmd.id === "monitor" || cmd.id === "menuconfig") ? "（在终端中打开，可交互）" : "";
+    $("cmdMode").textContent = mode;
+    if (cmd.warns && cmd.warns.length) {
+      twoStep(execBtn, cmd.warns.join("\n"), () => send({ op: "exec", commandId: cmd.id, args }));
+    } else {
+      send({ op: "exec", commandId: cmd.id, args });
+    }
+    openDrawer(`idf.py ${args.join(" ")}`);
+  };
+  $("cmdCopy").onclick = () => send({ op: "copy", text: cmd.example });
+}
+
+/* ---------------- peripherals tab ---------------- */
+function renderPeriphList() {
+  $("periphList").innerHTML = ((snap && snap.peripherals) || [])
+    .map(c => `<button data-p="${esc(c.id)}">${esc(c.title)}</button>`).join("");
+  $("periphList").querySelectorAll("button").forEach(b => {
+    b.onclick = () => { activePeriph = b.dataset.p; renderPeriphDetail(); };
+  });
+}
+
+function renderPeriphDetail() {
+  const box = $("periphDetail");
+  $("periphList").querySelectorAll("button").forEach(b => b.classList.toggle("active", b.dataset.p === activePeriph));
+  const card = ((snap && snap.peripherals) || []).find(c => c.id === activePeriph);
+  if (!card) { box.innerHTML = '<div class="empty">选择左侧外设查看速查卡</div>'; return; }
+  const comps = [card.component].concat(card.extra_components || []);
+  const have = (snap && snap.mainRequires) || [];
+  const missing = comps.filter(c => !have.includes(c));
+  const fns = card.functions.map(f => `<div class="fnrow"><span class="sig">${esc(f.sig)}</span><span class="desc">${esc(f.desc)}</span></div>`).join("");
+  const headers = card.headers.map(h => `#include "${esc(h)}"`).join("\n");
+  const notes = (card.notes || []).map(n => `<div class="warn-box">${esc(n)}</div>`).join("");
+  const skeleton = headers + "\n\n" + card.skeleton;
+  const addLabel = missing.length
+    ? `一键添加 ${missing.join(" + ")} → main/CMakeLists.txt`
+    : "已在 main/CMakeLists.txt 中 ✓";
+  box.innerHTML = `
+    <div class="card">
+      <h3>${esc(card.title)} ${card.since ? `<span class="muted" style="font-size:11px">（${esc(card.since)}）</span>` : ""}</h3>
+      <p style="font-size:12px;margin:4px 0">头文件：<span class="mono">#include "${esc(card.headers[0])}"</span>
+      　驱动组件：<span class="mono">${esc(comps.join(", "))}</span></p>
+      <div class="actions" style="margin-top:6px">
+        <button class="btn ${missing.length ? "primary" : ""}" id="phAddComp" ${missing.length ? "" : "disabled"}>${esc(addLabel)}</button>
+        <span class="muted" style="font-size:11px">写入 main/CMakeLists.txt 的 PRIV_REQUIRES / REQUIRES</span>
+      </div>
+      <h3 style="margin-top:12px">核心函数</h3>
+      ${fns}
+      ${notes}
+      <h3 style="margin-top:12px">最小调用骨架</h3>
+      <pre class="code">${esc(skeleton)}</pre>
+      <div class="actions">
+        <button class="btn" id="phCopyHeader">复制头文件</button>
+        <button class="btn primary" id="phCopySkeleton">复制骨架</button>
+      </div>
+    </div>`;
+  $("phCopyHeader").onclick = () => send({ op: "copy", text: headers });
+  $("phCopySkeleton").onclick = () => send({ op: "copy", text: skeleton });
+  $("phAddComp").onclick = () => {
+    if (!missing.length) return;
+    send({ op: "add-component", components: missing });
+  };
+}
+
+/* ---------------- new project tab ---------------- */
+function renderNewProjDefaults() {
+  const sel = $("npTarget");
+  const want = (snap && snap.defaultTarget) || "esp32";
+  const opts = ["esp32", "esp32s2", "esp32s3", "esp32c3", "esp32c6", "esp32h2"];
+  if (!sel.options.length) sel.innerHTML = opts.map(o => `<option value="${o}" ${o === want ? "selected" : ""}>${o}</option>`).join("");
+  if (snap && snap.port) { /* nothing */ }
+}
+
+$("npCreate").onclick = () => {
+  const name = $("npName").value.trim();
+  const path = $("npPath").value.trim();
+  if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(name)) { toast("工程名必须以字母或下划线开头，仅含字母/数字/下划线/连字符", "error"); return; }
+  if (!path) { toast("目标目录不能为空（WSL2 内绝对路径，如 ~/esp/projects）", "error"); return; }
+  send({ op: "new-project", name, path, cpp: $("npCpp").checked, target: $("npTarget").value, open: $("npOpen").checked });
+  openDrawer(`idf.py create-project ${name}`);
+};
+
+/* ---------------- deps tab ---------------- */
+$("depAdd").onclick = () => {
+  const spec = $("depSpec").value.trim();
+  if (!/^[\w.-]+\/[\w.-]+(=\S+)?$/.test(spec)) { toast("依赖格式应为 命名空间/组件名[=版本]", "error"); return; }
+  send({ op: "add-dep", spec });
+  $("depSpec").value = "";
+  openDrawer(`idf.py add-dependency ${spec}`);
+};
+$("depAddDialog").onclick = () => send({ op: "exec", commandId: "add-dependency", args: [] });
+
+/* ---------------- clangd tab ---------------- */
+$("clangdInstall").onclick = () => { send({ op: "install-clangd" }); openDrawer("idf_tools.py install esp-clang"); };
+$("clangdCopySnippet").onclick = () => {
+  const pre = $("clangdSnippet");
+  if (pre) send({ op: "copy", text: pre.textContent });
+};
+
+/* ---------------- drawer / exec-state ---------------- */
+function openDrawer(command) {
+  $("drawer").hidden = false;
+  $("execCommand").textContent = command || "";
+  setExecBadge("running", "运行中");
+  $("execExit").textContent = "";
+  $("out").textContent = "";
+}
+function setExecBadge(phase, label) {
+  const b = $("execBadge");
+  b.className = "badge " + (phase === "ok" ? "ok" : phase === "fail" ? "fail" : "running");
+  b.textContent = label;
+}
+$("execToggle").onclick = () => {
+  drawerOpen = !drawerOpen;
+  $("out").style.display = drawerOpen ? "" : "none";
+  $("execToggle").textContent = drawerOpen ? "收起" : "展开";
+};
+
+/* ---------------- messages from the plugin ---------------- */
+openidea.onMessage(text => {
+  let msg;
+  try { msg = JSON.parse(text); } catch { return; }
+  if (msg.v !== 1) return;
+  switch (msg.op) {
+    case "snapshot":
+      snap = msg;
+      renderHeader(); renderCmdList(); renderCmdDetail(); renderPeriphList(); renderPeriphDetail();
+      renderDeps(); renderClangd(); renderNewProjDefaults();
+      break;
+    case "exec-state": {
+      if (!$("drawer").hidden || msg.phase !== "running") { openDrawer(msg.command); }
+      $("out").textContent = (msg.stdoutTail || "") + (msg.stderrTail ? "\n[stderr]\n" + msg.stderrTail : "") + (msg.message ? "\nℹ " + msg.message : "");
+      $("out").scrollTop = $("out").scrollHeight;
+      if (msg.phase !== "running") {
+        const ok = msg.exitCode === 0;
+        setExecBadge(ok ? "ok" : "fail", ok ? "成功" : "失败");
+        $("execExit").textContent = msg.exitCode != null ? "退出码 " + msg.exitCode : "";
+      }
+      break;
+    }
+    case "notice":
+      toast(msg.text, msg.level);
+      break;
+  }
+});
+
+$("refreshBtn").onclick = () => send({ op: "refresh" });
+$("portSel").onchange = () => send({ op: "select-port", port: $("portSel").value });
+$("portRefresh").onclick = () => send({ op: "list-ports" });
+$("usbFixBtn").onclick = () => {
+  send({ op: "fix-usb" });
+  toast("正在写入 alias espfix 并修复 USB 串口权限…", "");
+};
+send({ op: "hello" });
+</script>
+</body>
+</html>

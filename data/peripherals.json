@@ -1,0 +1,659 @@
+{
+  "cards": [
+    {
+      "id": "gpio",
+      "title": "GPIO 数字输入输出",
+      "headers": [
+        "driver/gpio.h"
+      ],
+      "component": "esp_driver_gpio",
+      "since": null,
+      "functions": [
+        {
+          "sig": "esp_err_t gpio_config(const gpio_config_t *pGPIOConfig)",
+          "desc": "按 gpio_config_t 批量配置引脚（方向/上下拉/中断），一次可配多个引脚"
+        },
+        {
+          "sig": "esp_err_t gpio_set_level(gpio_num_t gpio_num, uint32_t level)",
+          "desc": "输出指定电平"
+        },
+        {
+          "sig": "int gpio_get_level(gpio_num_t gpio_num)",
+          "desc": "读取输入电平"
+        }
+      ],
+      "skeleton": "#include \"driver/gpio.h\"\n#include \"esp_err.h\"\n\n#define LED_PIN GPIO_NUM_2\n\nvoid app_main(void)\n{\n    gpio_config_t io = {\n        .pin_bit_mask = 1ULL << LED_PIN,   /* 位掩码，一次可配多脚 */\n        .mode         = GPIO_MODE_OUTPUT,\n        .pull_up_en   = GPIO_PULLUP_DISABLE,\n        .pull_down_en = GPIO_PULLDOWN_DISABLE,\n        .intr_type    = GPIO_INTR_DISABLE,\n    };\n    ESP_ERROR_CHECK(gpio_config(&io));   /* 1. 配置 */\n    gpio_set_level(LED_PIN, 1);          /* 2. 输出操作 */\n    /* 输入方向: int level = gpio_get_level(LED_PIN); */\n}",
+      "notes": []
+    },
+    {
+      "id": "ledc",
+      "title": "PWM / LEDC",
+      "headers": [
+        "driver/ledc.h"
+      ],
+      "component": "esp_driver_ledc",
+      "since": null,
+      "functions": [
+        {
+          "sig": "esp_err_t ledc_timer_config(const ledc_timer_config_t *timer_conf)",
+          "desc": "配置 LEDC 定时器（频率/占空比分辨率）"
+        },
+        {
+          "sig": "esp_err_t ledc_channel_config(const ledc_channel_config_t *ledc_conf)",
+          "desc": "把通道绑定到 GPIO 与定时器"
+        },
+        {
+          "sig": "esp_err_t ledc_set_duty(ledc_mode_t speed_mode, ledc_channel_t channel, uint32_t duty)",
+          "desc": "设置占空比（不立即生效）"
+        },
+        {
+          "sig": "esp_err_t ledc_update_duty(ledc_mode_t speed_mode, ledc_channel_t channel)",
+          "desc": "使新占空比生效"
+        }
+      ],
+      "skeleton": "#include \"driver/ledc.h\"\n#include \"esp_err.h\"\n\nvoid app_main(void)\n{\n    /* 1. 定时器 */\n    ledc_timer_config_t tim = {\n        .speed_mode      = LEDC_LOW_SPEED_MODE,  /* ESP32-C3/S3/C6/H2 只有低速模式 */\n        .duty_resolution = LEDC_TIMER_8_BIT,\n        .timer_num       = LEDC_TIMER_0,\n        .freq_hz         = 5000,\n        .clk_cfg         = LEDC_AUTO_CLK,\n    };\n    ESP_ERROR_CHECK(ledc_timer_config(&tim));\n\n    /* 2. 通道 */\n    ledc_channel_config_t ch = {\n        .gpio_num   = 2,\n        .speed_mode = LEDC_LOW_SPEED_MODE,\n        .channel    = LEDC_CHANNEL_0,\n        .timer_sel  = LEDC_TIMER_0,\n        .duty       = 0,\n        .hpoint     = 0,\n    };\n    ESP_ERROR_CHECK(ledc_channel_config(&ch));\n\n    /* 3. 设置占空比 → 4. 更新生效（8bit 分辨率下 128 ≈ 50%） */\n    ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, 128);\n    ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0);\n}",
+      "notes": [
+        "ESP32 经典款有高速/低速两组模式；其他芯片只有低速模式"
+      ]
+    },
+    {
+      "id": "uart",
+      "title": "UART 串口",
+      "headers": [
+        "driver/uart.h"
+      ],
+      "component": "esp_driver_uart",
+      "since": null,
+      "functions": [
+        {
+          "sig": "esp_err_t uart_param_config(uart_port_t uart_num, const uart_config_t *uart_config)",
+          "desc": "配置波特率/数据位/校验/停止位"
+        },
+        {
+          "sig": "esp_err_t uart_set_pin(uart_port_t uart_num, int tx_io_num, int rx_io_num, int rts_io_num, int cts_io_num)",
+          "desc": "绑定 TX/RX/RTS/CTS 引脚"
+        },
+        {
+          "sig": "esp_err_t uart_driver_install(uart_port_t uart_num, int rx_buffer_size, int tx_buffer_size, int queue_size, QueueHandle_t *uart_queue, int intr_alloc_flags)",
+          "desc": "安装驱动与缓冲区"
+        },
+        {
+          "sig": "int uart_write_bytes(uart_port_t uart_num, const void *buf, size_t size)",
+          "desc": "发送数据"
+        },
+        {
+          "sig": "int uart_read_bytes(uart_port_t uart_num, void *buf, uint32_t length, TickType_t ticks_to_wait)",
+          "desc": "接收数据（带超时）"
+        }
+      ],
+      "skeleton": "#include \"driver/uart.h\"\n#include \"esp_err.h\"\n#include \"freertos/FreeRTOS.h\"\n\n#define UART_PORT UART_NUM_1\n#define TXD_PIN   4\n#define RXD_PIN   5\n\nvoid app_main(void)\n{\n    /* 1. 参数 */\n    const uart_config_t cfg = {\n        .baud_rate  = 115200,\n        .data_bits  = UART_DATA_8_BITS,\n        .parity     = UART_PARITY_DISABLE,\n        .stop_bits  = UART_STOP_BITS_1,\n        .flow_ctrl  = UART_HW_FLOWCTRL_DISABLE,\n        .source_clk = UART_SCLK_DEFAULT,\n    };\n    ESP_ERROR_CHECK(uart_param_config(UART_PORT, &cfg));\n\n    /* 2. 引脚 → 3. 驱动 */\n    ESP_ERROR_CHECK(uart_set_pin(UART_PORT, TXD_PIN, RXD_PIN,\n                                 UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));\n    ESP_ERROR_CHECK(uart_driver_install(UART_PORT, 2048, 0, 0, NULL, 0));\n\n    /* 4. 收发 */\n    uart_write_bytes(UART_PORT, \"hello\", 5);\n    uint8_t buf[64];\n    int n = uart_read_bytes(UART_PORT, buf, sizeof(buf), pdMS_TO_TICKS(100));\n}",
+      "notes": [
+        "UART0 通常被日志占用，外设通信用 UART1/UART2"
+      ]
+    },
+    {
+      "id": "i2c",
+      "title": "I2C（新 API）",
+      "headers": [
+        "driver/i2c_master.h"
+      ],
+      "component": "esp_driver_i2c",
+      "since": "≥ v5.0",
+      "functions": [
+        {
+          "sig": "esp_err_t i2c_new_master_bus(const i2c_master_bus_config_t *bus_config, i2c_master_bus_handle_t *ret_bus_handle)",
+          "desc": "创建 I2C 主机总线（返回句柄）"
+        },
+        {
+          "sig": "esp_err_t i2c_master_bus_add_device(i2c_master_bus_handle_t bus_handle, const i2c_device_config_t *dev_config, i2c_master_dev_handle_t *ret_dev_handle)",
+          "desc": "向总线挂载设备（地址/速率）"
+        },
+        {
+          "sig": "esp_err_t i2c_master_transmit(i2c_master_dev_handle_t i2c_dev, const uint8_t *write_buffer, size_t write_size, int xfer_timeout_ms)",
+          "desc": "向设备写入数据"
+        },
+        {
+          "sig": "esp_err_t i2c_master_receive(i2c_master_dev_handle_t i2c_dev, uint8_t *read_buffer, size_t read_size, int xfer_timeout_ms)",
+          "desc": "从设备读取数据"
+        },
+        {
+          "sig": "esp_err_t i2c_master_transmit_receive(i2c_master_dev_handle_t i2c_dev, const uint8_t *write_buffer, size_t write_size, uint8_t *read_buffer, size_t read_size, int xfer_timeout_ms)",
+          "desc": "写后读（寄存器读取的常用复合操作）"
+        }
+      ],
+      "skeleton": "#include \"driver/i2c_master.h\"\n#include \"esp_err.h\"\n\n#define SDA_PIN   GPIO_NUM_6\n#define SCL_PIN   GPIO_NUM_7\n#define DEV_ADDR  0x48\n\nvoid app_main(void)\n{\n    /* 1. 总线 */\n    i2c_master_bus_config_t bus_cfg = {\n        .i2c_port = I2C_NUM_0,\n        .sda_io_num = SDA_PIN,\n        .scl_io_num = SCL_PIN,\n        .clk_source = I2C_CLK_SRC_DEFAULT,\n        .glitch_ignore_cnt = 7,\n        .flags.enable_internal_pullup = true,\n    };\n    i2c_master_bus_handle_t bus;\n    ESP_ERROR_CHECK(i2c_new_master_bus(&bus_cfg, &bus));\n\n    /* 2. 设备 */\n    i2c_device_config_t dev_cfg = {\n        .dev_addr_length = I2C_ADDR_BIT_LEN_7,\n        .device_address  = DEV_ADDR,\n        .scl_speed_hz    = 400000,\n    };\n    i2c_master_dev_handle_t dev;\n    ESP_ERROR_CHECK(i2c_master_bus_add_device(bus, &dev_cfg, &dev));\n\n    /* 3. 收发 */\n    uint8_t wr[2] = { 0x00, 0x55 };\n    ESP_ERROR_CHECK(i2c_master_transmit(dev, wr, sizeof(wr), -1));\n    uint8_t rd[1];\n    ESP_ERROR_CHECK(i2c_master_receive(dev, rd, sizeof(rd), -1));\n}",
+      "notes": [
+        "旧 API driver/i2c.h（i2c_param_config / i2c_driver_install）已标记 deprecated，v5.x 新项目一律使用 driver/i2c_master.h 的总线-设备句柄模型",
+        "超时 -1 表示无限等待；生产代码建议给有限值"
+      ]
+    },
+    {
+      "id": "spi",
+      "title": "SPI 主机",
+      "headers": [
+        "driver/spi_master.h"
+      ],
+      "component": "esp_driver_spi",
+      "since": null,
+      "functions": [
+        {
+          "sig": "esp_err_t spi_bus_initialize(spi_host_device_t host_id, const spi_bus_config_t *bus_config, spi_dma_chan_t dma_chan)",
+          "desc": "初始化 SPI 总线（引脚/DMA），每个 host 一次"
+        },
+        {
+          "sig": "esp_err_t spi_bus_add_device(spi_host_device_t host_id, const spi_device_interface_config_t *dev_config, spi_device_handle_t *handle)",
+          "desc": "在总线上挂一个设备（时钟/模式/CS）"
+        },
+        {
+          "sig": "esp_err_t spi_device_polling_transmit(spi_device_handle_t handle, spi_transaction_t *trans_desc)",
+          "desc": "阻塞式一次收发（最常用）"
+        },
+        {
+          "sig": "esp_err_t spi_device_transmit(spi_device_handle_t handle, spi_transaction_t *trans_desc)",
+          "desc": "基于中断的一次收发"
+        },
+        {
+          "sig": "esp_err_t spi_bus_remove_device(spi_device_handle_t handle)",
+          "desc": "移除设备"
+        }
+      ],
+      "skeleton": "#include \"driver/spi_master.h\"\n#include \"esp_err.h\"\n\n#define PIN_MOSI 11\n#define PIN_MISO 13\n#define PIN_SCLK 12\n#define PIN_CS   10\n\nvoid app_main(void)\n{\n    /* 1. 初始化总线（用 SPI2_HOST；SPI1_HOST 常被 flash 占用） */\n    spi_bus_config_t bus = {\n        .mosi_io_num     = PIN_MOSI,\n        .miso_io_num     = PIN_MISO,\n        .sclk_io_num     = PIN_SCLK,\n        .quadwp_io_num   = -1,\n        .quadhd_io_num   = -1,\n        .max_transfer_sz = 4096,\n    };\n    ESP_ERROR_CHECK(spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_CH_AUTO));\n\n    /* 2. 挂一个设备 */\n    spi_device_interface_config_t dev = {\n        .clock_speed_hz = 1 * 1000 * 1000,\n        .mode           = 0,\n        .spics_io_num   = PIN_CS,\n        .queue_size     = 1,\n    };\n    spi_device_handle_t dev_handle;\n    ESP_ERROR_CHECK(spi_bus_add_device(SPI2_HOST, &dev, &dev_handle));\n\n    /* 3. 一次全双工收发（length 单位是 bit） */\n    uint8_t tx[2] = { 0x9F, 0x00 };\n    uint8_t rx[2] = { 0 };\n    spi_transaction_t t = {\n        .length    = 2 * 8,\n        .tx_buffer = tx,\n        .rx_buffer = rx,\n    };\n    ESP_ERROR_CHECK(spi_device_polling_transmit(dev_handle, &t));\n}",
+      "notes": [
+        "总线/设备配置类型在 driver/spi_common.h（被 spi_master.h 间接包含）",
+        "SPI 从机模式用 driver/spi_slave.h；高速片外存储常用 driver/spi_flash 或 sdspi"
+      ]
+    },
+    {
+      "id": "i2s",
+      "title": "I2S 音频接口",
+      "headers": [
+        "driver/i2s_std.h"
+      ],
+      "component": "esp_driver_i2s",
+      "since": "≥ v5.0",
+      "functions": [
+        {
+          "sig": "esp_err_t i2s_new_channel(const i2s_chan_config_t *chan_cfg, i2s_chan_handle_t *ret_tx_handle, i2s_chan_handle_t *ret_rx_handle)",
+          "desc": "申请 TX/RX 通道句柄"
+        },
+        {
+          "sig": "esp_err_t i2s_channel_init_std_mode(i2s_chan_handle_t handle, const i2s_std_config_t *std_cfg)",
+          "desc": "初始化为标准 I2S 模式（时钟/时隙/引脚）"
+        },
+        {
+          "sig": "esp_err_t i2s_channel_enable(i2s_chan_handle_t handle)",
+          "desc": "使能通道"
+        },
+        {
+          "sig": "esp_err_t i2s_channel_write(i2s_chan_handle_t handle, const void *src, size_t size, size_t *bytes_written, uint32_t timeout_ms)",
+          "desc": "发送 PCM 数据"
+        },
+        {
+          "sig": "esp_err_t i2s_channel_read(i2s_chan_handle_t handle, void *dest, size_t size, size_t *bytes_read, uint32_t timeout_ms)",
+          "desc": "接收 PCM 数据"
+        }
+      ],
+      "skeleton": "#include \"driver/i2s_std.h\"\n#include \"esp_err.h\"\n\nvoid app_main(void)\n{\n    /* 1. 申请 TX 通道 */\n    i2s_chan_config_t chan_cfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);\n    i2s_chan_handle_t tx;\n    ESP_ERROR_CHECK(i2s_new_channel(&chan_cfg, &tx, NULL));\n\n    /* 2. 标准模式：时钟 + 时隙 + 引脚 */\n    i2s_std_config_t std_cfg = {\n        .clk_cfg  = I2S_STD_CLK_DEFAULT_CONFIG(16000),\n        .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO),\n        .gpio_cfg = {\n            .mclk = I2S_GPIO_UNUSED,\n            .bclk = GPIO_NUM_4,\n            .ws   = GPIO_NUM_5,\n            .dout = GPIO_NUM_6,\n            .din  = I2S_GPIO_UNUSED,\n        },\n    };\n    ESP_ERROR_CHECK(i2s_channel_init_std_mode(tx, &std_cfg));\n    ESP_ERROR_CHECK(i2s_channel_enable(tx));\n\n    /* 3. 写一帧 PCM（接收用 i2s_channel_read） */\n    int16_t pcm[160] = { 0 };\n    size_t written = 0;\n    ESP_ERROR_CHECK(i2s_channel_write(tx, pcm, sizeof(pcm), &written, 1000));\n}",
+      "notes": [
+        "麦克风输入：i2s_new_channel 第 2 个参数传 NULL、第 3 个传 &rx，并在 gpio_cfg.din 填引脚",
+        "PDM 麦克风用 driver/i2s_pdm.h；TDM 用 driver/i2s_tdm.h"
+      ]
+    },
+    {
+      "id": "gptimer",
+      "title": "通用定时器 GPTimer",
+      "headers": [
+        "driver/gptimer.h"
+      ],
+      "component": "esp_driver_gptimer",
+      "since": "≥ v5.0",
+      "functions": [
+        {
+          "sig": "esp_err_t gptimer_new_timer(const gptimer_config_t *config, gptimer_handle_t *ret_timer)",
+          "desc": "创建定时器（时钟源/方向/分辨率）"
+        },
+        {
+          "sig": "esp_err_t gptimer_set_alarm_action(gptimer_handle_t timer, const gptimer_alarm_config_t *config)",
+          "desc": "设置闹钟（比较值/自动重装）"
+        },
+        {
+          "sig": "esp_err_t gptimer_register_event_callbacks(gptimer_handle_t timer, const gptimer_event_callbacks_t *cbs, void *user_data)",
+          "desc": "注册 on_alarm 回调"
+        },
+        {
+          "sig": "esp_err_t gptimer_enable(gptimer_handle_t timer)",
+          "desc": "使能定时器（分配中断）"
+        },
+        {
+          "sig": "esp_err_t gptimer_start(gptimer_handle_t timer)",
+          "desc": "启动计数"
+        },
+        {
+          "sig": "esp_err_t gptimer_get_raw_count(gptimer_handle_t timer, uint64_t *value)",
+          "desc": "读取当前计数值"
+        }
+      ],
+      "skeleton": "#include \"driver/gptimer.h\"\n#include \"esp_err.h\"\n\nstatic bool on_alarm(gptimer_handle_t timer, const gptimer_alarm_event_data_t *edata, void *user_ctx)\n{\n    (void)timer; (void)edata; (void)user_ctx;\n    /* 回调在 ISR 上下文：只做最短的事（置标志 / xTaskNotifyFromISR） */\n    return false;   /* true = 唤醒了更高优先级任务 */\n}\n\nvoid app_main(void)\n{\n    gptimer_handle_t timer = NULL;\n    gptimer_config_t cfg = {\n        .clk_src       = GPTIMER_CLK_SRC_DEFAULT,\n        .direction     = GPTIMER_COUNT_UP,\n        .resolution_hz = 1 * 1000 * 1000,   /* 1 MHz → 1 tick = 1 us */\n    };\n    ESP_ERROR_CHECK(gptimer_new_timer(&cfg, &timer));\n\n    gptimer_alarm_config_t alarm = {\n        .alarm_count = 1000 * 1000,          /* 1 s 到期 */\n        .reload_count = 0,\n        .flags.auto_reload_on_alarm = true,  /* 周期定时 */\n    };\n    ESP_ERROR_CHECK(gptimer_set_alarm_action(timer, &alarm));\n    gptimer_event_callbacks_t cbs = { .on_alarm = on_alarm };\n    ESP_ERROR_CHECK(gptimer_register_event_callbacks(timer, &cbs, NULL));\n\n    ESP_ERROR_CHECK(gptimer_enable(timer));\n    ESP_ERROR_CHECK(gptimer_start(timer));\n\n    uint64_t count = 0;\n    gptimer_get_raw_count(timer, &count);\n}",
+      "notes": [
+        "回调在 ISR 中执行，不能调用阻塞 API",
+        "分辨率由 resolution_hz 决定：1 MHz 时 1 tick = 1 µs"
+      ]
+    },
+    {
+      "id": "pcnt",
+      "title": "脉冲计数器 PCNT",
+      "headers": [
+        "driver/pulse_cnt.h"
+      ],
+      "component": "esp_driver_pcnt",
+      "since": "≥ v5.0",
+      "functions": [
+        {
+          "sig": "esp_err_t pcnt_new_unit(const pcnt_unit_config_t *config, pcnt_unit_handle_t *ret_unit)",
+          "desc": "创建计数单元（low_limit/high_limit）"
+        },
+        {
+          "sig": "esp_err_t pcnt_new_channel(pcnt_unit_handle_t unit, const pcnt_chan_config_t *config, pcnt_channel_handle_t *ret_chan)",
+          "desc": "创建通道（edge/level 输入脚）"
+        },
+        {
+          "sig": "esp_err_t pcnt_channel_set_edge_action(pcnt_channel_handle_t chan, pcnt_channel_edge_action_t pos_act, pcnt_channel_edge_action_t neg_act)",
+          "desc": "上升沿/下降沿的计数动作（增/减/保持）"
+        },
+        {
+          "sig": "esp_err_t pcnt_channel_set_level_action(pcnt_channel_handle_t chan, pcnt_channel_level_action_t high_act, pcnt_channel_level_action_t low_act)",
+          "desc": "方向脚高/低电平时的计数动作"
+        },
+        {
+          "sig": "esp_err_t pcnt_unit_start(pcnt_unit_handle_t unit)",
+          "desc": "开始计数"
+        },
+        {
+          "sig": "esp_err_t pcnt_unit_get_count(pcnt_unit_handle_t unit, int *value)",
+          "desc": "读取当前计数值"
+        }
+      ],
+      "skeleton": "#include \"driver/pulse_cnt.h\"\n#include \"esp_err.h\"\n\nvoid app_main(void)\n{\n    /* 1. 单元：计数范围 ±1000（v5.4 直接在配置里给 low/high limit） */\n    pcnt_unit_config_t unit_cfg = {\n        .low_limit  = -1000,\n        .high_limit = 1000,\n    };\n    pcnt_unit_handle_t unit = NULL;\n    ESP_ERROR_CHECK(pcnt_new_unit(&unit_cfg, &unit));\n\n    /* 2. 通道：只接边沿信号；没有方向脚时 level_gpio_num = -1 */\n    pcnt_chan_config_t chan_cfg = {\n        .edge_gpio_num  = 4,\n        .level_gpio_num = -1,\n    };\n    pcnt_channel_handle_t chan = NULL;\n    ESP_ERROR_CHECK(pcnt_new_channel(unit, &chan_cfg, &chan));\n    ESP_ERROR_CHECK(pcnt_channel_set_edge_action(chan, PCNT_CHANNEL_EDGE_ACTION_INCREASE,\n                                                 PCNT_CHANNEL_EDGE_ACTION_DECREASE));\n    ESP_ERROR_CHECK(pcnt_channel_set_level_action(chan, PCNT_CHANNEL_LEVEL_ACTION_KEEP,\n                                                  PCNT_CHANNEL_LEVEL_ACTION_KEEP));\n\n    /* 3. 使能并读取 */\n    ESP_ERROR_CHECK(pcnt_unit_enable(unit));\n    ESP_ERROR_CHECK(pcnt_unit_start(unit));\n    int count = 0;\n    pcnt_unit_get_count(unit, &count);\n}",
+      "notes": [
+        "正交编码器：通道同时接 edge_gpio_num 与 level_gpio_num，再用 level 动作区分方向",
+        "输入毛刺用 pcnt_unit_set_glitch_filter 过滤"
+      ]
+    },
+    {
+      "id": "mcpwm",
+      "title": "MCPWM 电机控制 PWM",
+      "headers": [
+        "driver/mcpwm_prelude.h"
+      ],
+      "component": "esp_driver_mcpwm",
+      "since": "≥ v5.0",
+      "functions": [
+        {
+          "sig": "esp_err_t mcpwm_new_timer(const mcpwm_timer_config_t *config, mcpwm_timer_handle_t *ret_timer)",
+          "desc": "创建 MCPWM 定时器（决定 PWM 周期）"
+        },
+        {
+          "sig": "esp_err_t mcpwm_new_operator(const mcpwm_operator_config_t *config, mcpwm_oper_handle_t *ret_oper)",
+          "desc": "创建操作器"
+        },
+        {
+          "sig": "esp_err_t mcpwm_operator_connect_timer(mcpwm_oper_handle_t oper, mcpwm_timer_handle_t timer)",
+          "desc": "把操作器接到定时器"
+        },
+        {
+          "sig": "esp_err_t mcpwm_new_comparator(mcpwm_oper_handle_t oper, const mcpwm_comparator_config_t *config, mcpwm_cmpr_handle_t *ret_cmpr)",
+          "desc": "创建比较器（决定占空比）"
+        },
+        {
+          "sig": "esp_err_t mcpwm_new_generator(mcpwm_oper_handle_t oper, const mcpwm_generator_config_t *config, mcpwm_gen_handle_t *ret_gen)",
+          "desc": "创建发生器（绑定输出 GPIO）"
+        },
+        {
+          "sig": "esp_err_t mcpwm_generator_set_action_on_timer_event(mcpwm_gen_handle_t gen, mcpwm_gen_timer_event_action_t ev_act)",
+          "desc": "定时器事件 → 电平动作（周期起拉高）"
+        },
+        {
+          "sig": "esp_err_t mcpwm_generator_set_action_on_compare_event(mcpwm_gen_handle_t generator, mcpwm_gen_compare_event_action_t ev_act)",
+          "desc": "比较事件 → 电平动作（比较点拉低）"
+        }
+      ],
+      "skeleton": "#include \"driver/mcpwm_prelude.h\"\n#include \"esp_err.h\"\n\nvoid app_main(void)\n{\n    /* 1. 定时器：10 MHz 分辨率 / 1000 tick → 10 kHz PWM */\n    mcpwm_timer_config_t timer_cfg = {\n        .group_id      = 0,\n        .clk_src       = MCPWM_TIMER_CLK_SRC_DEFAULT,\n        .resolution_hz = 10 * 1000 * 1000,\n        .count_mode    = MCPWM_TIMER_COUNT_MODE_UP,\n        .period_ticks  = 1000,\n    };\n    mcpwm_timer_handle_t timer = NULL;\n    ESP_ERROR_CHECK(mcpwm_new_timer(&timer_cfg, &timer));\n\n    /* 2. 操作器 + 比较器 */\n    mcpwm_operator_config_t oper_cfg = { .group_id = 0 };\n    mcpwm_oper_handle_t oper = NULL;\n    ESP_ERROR_CHECK(mcpwm_new_operator(&oper_cfg, &oper));\n    ESP_ERROR_CHECK(mcpwm_operator_connect_timer(oper, timer));\n\n    mcpwm_comparator_config_t cmpr_cfg = { .flags.update_cmp_on_tez = true };\n    mcpwm_cmpr_handle_t cmpr = NULL;\n    ESP_ERROR_CHECK(mcpwm_new_comparator(oper, &cmpr_cfg, &cmpr));\n    ESP_ERROR_CHECK(mcpwm_comparator_set_compare_value(cmpr, 300));  /* 300/1000 = 30% 占空比 */\n\n    /* 3. 发生器：绑定 GPIO + 波形动作 */\n    mcpwm_generator_config_t gen_cfg = { .gen_gpio_num = 9 };\n    mcpwm_gen_handle_t gen = NULL;\n    ESP_ERROR_CHECK(mcpwm_new_generator(oper, &gen_cfg, &gen));\n    ESP_ERROR_CHECK(mcpwm_generator_set_action_on_timer_event(gen,\n        MCPWM_GEN_TIMER_EVENT_ACTION(MCPWM_TIMER_DIRECTION_UP, MCPWM_TIMER_EVENT_EMPTY, MCPWM_GEN_ACTION_HIGH)));\n    ESP_ERROR_CHECK(mcpwm_generator_set_action_on_compare_event(gen,\n        MCPWM_GEN_COMPARE_EVENT_ACTION(MCPWM_TIMER_DIRECTION_UP, cmpr, MCPWM_GEN_ACTION_LOW)));\n\n    /* 4. 启动 */\n    ESP_ERROR_CHECK(mcpwm_timer_enable(timer));\n    ESP_ERROR_CHECK(mcpwm_timer_start_stop(timer, MCPWM_TIMER_STOP_EMPTY));\n}",
+      "notes": [
+        "v5.x 是「定时器 → 操作器 → 比较器/发生器」对象模型；老版 mcpwm_config_t + mcpwm_init 已废弃",
+        "BLDC/舵机/死区/刹车等分别用 mcpwm_fault.h、mcpwm_dead_time.h（由 mcpwm_prelude.h 一并包含）"
+      ]
+    },
+    {
+      "id": "rmt",
+      "title": "RMT 红外 / 遥控 / 波形编码",
+      "headers": [
+        "driver/rmt_tx.h"
+      ],
+      "component": "esp_driver_rmt",
+      "since": "≥ v5.0",
+      "functions": [
+        {
+          "sig": "esp_err_t rmt_new_tx_channel(const rmt_tx_channel_config_t *config, rmt_channel_handle_t *ret_chan)",
+          "desc": "创建 TX 通道（引脚/分辨率/队列）"
+        },
+        {
+          "sig": "esp_err_t rmt_new_bytes_encoder(const rmt_bytes_encoder_config_t *config, rmt_encoder_handle_t *ret_encoder)",
+          "desc": "字节编码器（自定义 0/1 波形）"
+        },
+        {
+          "sig": "esp_err_t rmt_enable(rmt_channel_handle_t chan)",
+          "desc": "使能通道（rmt_common.h）"
+        },
+        {
+          "sig": "esp_err_t rmt_transmit(rmt_channel_handle_t tx_channel, rmt_encoder_handle_t encoder, const void *payload, size_t payload_bytes, const rmt_transmit_config_t *config)",
+          "desc": "异步发射一串数据"
+        },
+        {
+          "sig": "esp_err_t rmt_tx_wait_all_done(rmt_channel_handle_t tx_channel, int timeout_ms)",
+          "desc": "等待发送完成"
+        }
+      ],
+      "skeleton": "#include \"driver/rmt_tx.h\"\n#include \"esp_err.h\"\n\nvoid app_main(void)\n{\n    /* 1. TX 通道：1 MHz 分辨率 → 1 tick = 1 us */\n    rmt_tx_channel_config_t tx_cfg = {\n        .gpio_num          = GPIO_NUM_4,\n        .clk_src           = RMT_CLK_SRC_DEFAULT,\n        .resolution_hz     = 1000 * 1000,\n        .mem_block_symbols = 48,\n        .trans_queue_depth = 4,\n    };\n    rmt_channel_handle_t tx = NULL;\n    ESP_ERROR_CHECK(rmt_new_tx_channel(&tx_cfg, &tx));\n\n    /* 2. 字节编码器：bit0 / bit1 各自的电平+时长（红外 NEC 示意） */\n    rmt_bytes_encoder_config_t bytes_cfg = {\n        .bit0 = { .level0 = 1, .duration0 = 560, .level1 = 0, .duration1 = 560 },\n        .bit1 = { .level0 = 1, .duration0 = 560, .level1 = 0, .duration1 = 1690 },\n        .flags.msb_first = 1,\n    };\n    rmt_encoder_handle_t encoder = NULL;\n    ESP_ERROR_CHECK(rmt_new_bytes_encoder(&bytes_cfg, &encoder));\n\n    /* 3. 发射 */\n    ESP_ERROR_CHECK(rmt_enable(tx));\n    uint8_t payload[] = { 0x20, 0xDF };\n    rmt_transmit_config_t trans_cfg = { .loop_count = 0 };\n    ESP_ERROR_CHECK(rmt_transmit(tx, encoder, payload, sizeof(payload), &trans_cfg));\n    rmt_tx_wait_all_done(tx, 100);\n}",
+      "notes": [
+        "接收用 driver/rmt_rx.h（rmt_new_rx_channel / rmt_receive）；编码器基类在 driver/rmt_encoder.h",
+        "WS2812 等协议一般用 rmt_new_bytes_encoder 或自定义 encoder"
+      ]
+    },
+    {
+      "id": "dac",
+      "title": "DAC 数模转换（连续模式）",
+      "headers": [
+        "driver/dac_continuous.h"
+      ],
+      "component": "esp_driver_dac",
+      "since": "≥ v5.0",
+      "functions": [
+        {
+          "sig": "esp_err_t dac_continuous_new_channels(const dac_continuous_config_t *cont_cfg, dac_continuous_handle_t *ret_handle)",
+          "desc": "创建 DMA 连续输出通道"
+        },
+        {
+          "sig": "esp_err_t dac_continuous_enable(dac_continuous_handle_t handle)",
+          "desc": "使能输出"
+        },
+        {
+          "sig": "esp_err_t dac_continuous_write(dac_continuous_handle_t handle, uint8_t *buf, size_t buf_size, size_t *bytes_loaded, int timeout_ms)",
+          "desc": "写一段样本（可阻塞）"
+        },
+        {
+          "sig": "esp_err_t dac_continuous_disable(dac_continuous_handle_t handle)",
+          "desc": "停止输出"
+        },
+        {
+          "sig": "esp_err_t dac_continuous_del_channels(dac_continuous_handle_t handle)",
+          "desc": "释放通道"
+        }
+      ],
+      "skeleton": "#include \"driver/dac_continuous.h\"\n#include \"esp_err.h\"\n\nvoid app_main(void)\n{\n    /* 1. DMA 连续输出：GPIO25(CH0) 输出 16 kHz 波形 */\n    dac_continuous_config_t cfg = {\n        .chan_mask = DAC_CHANNEL_MASK_CH0,\n        .desc_num  = 4,\n        .buf_size  = 2048,\n        .freq_hz   = 16000,\n        .offset    = 0,\n        .clk_src   = DAC_DIGI_CLK_SRC_DEFAULT,\n        .chan_mode = DAC_CHANNEL_MODE_SIMUL,\n    };\n    dac_continuous_handle_t dac = NULL;\n    ESP_ERROR_CHECK(dac_continuous_new_channels(&cfg, &dac));\n    ESP_ERROR_CHECK(dac_continuous_enable(dac));\n\n    /* 2. 写一段查表波形（8 位无符号，0~255） */\n    static uint8_t sine[256];   /* 由 sin() 预先填充 */\n    size_t loaded = 0;\n    ESP_ERROR_CHECK(dac_continuous_write(dac, sine, sizeof(sine), &loaded, -1));\n}",
+      "notes": [
+        "单次直流输出用 driver/dac_oneshot.h；余弦波用 driver/dac_cosine.h",
+        "仅 ESP32 / ESP32-S2 带 DAC，其他芯片没有该外设"
+      ]
+    },
+    {
+      "id": "ana_cmpr",
+      "title": "模拟比较器 ANA_CMPR",
+      "headers": [
+        "driver/ana_cmpr.h"
+      ],
+      "component": "esp_driver_ana_cmpr",
+      "since": "≥ v5.2",
+      "functions": [
+        {
+          "sig": "esp_err_t ana_cmpr_new_unit(const ana_cmpr_config_t *config, ana_cmpr_handle_t *ret_cmpr)",
+          "desc": "创建比较器单元（参考源/穿越类型）"
+        },
+        {
+          "sig": "esp_err_t ana_cmpr_set_internal_reference(ana_cmpr_handle_t cmpr, const ana_cmpr_internal_ref_config_t *ref_cfg)",
+          "desc": "选择内部参考电压（如 50% VDD）"
+        },
+        {
+          "sig": "esp_err_t ana_cmpr_register_event_callbacks(ana_cmpr_handle_t cmpr, const ana_cmpr_event_callbacks_t *cbs, void *user_data)",
+          "desc": "注册 on_cross 回调"
+        },
+        {
+          "sig": "esp_err_t ana_cmpr_enable(ana_cmpr_handle_t cmpr)",
+          "desc": "使能比较器"
+        },
+        {
+          "sig": "esp_err_t ana_cmpr_get_gpio(ana_cmpr_unit_t unit, ana_cmpr_channel_type_t chan_type, int *gpio_num)",
+          "desc": "查询该单元比较输入脚（芯片固定引脚）"
+        }
+      ],
+      "skeleton": "#include \"driver/ana_cmpr.h\"\n#include \"esp_err.h\"\n\nstatic bool on_cross(ana_cmpr_handle_t cmpr, const ana_cmpr_cross_event_data_t *edata, void *user_ctx)\n{\n    (void)cmpr; (void)edata; (void)user_ctx;\n    return false;   /* ISR 上下文 */\n}\n\nvoid app_main(void)\n{\n    /* 1. 单元：内部参考源，任意方向穿越都触发 */\n    ana_cmpr_config_t cfg = {\n        .unit       = ANA_CMPR_UNIT_0,\n        .clk_src    = ANA_CMPR_CLK_SRC_DEFAULT,\n        .ref_src    = ANA_CMPR_REF_SRC_INTERNAL,\n        .cross_type = ANA_CMPR_CROSS_ANY,\n    };\n    ana_cmpr_handle_t cmpr = NULL;\n    ESP_ERROR_CHECK(ana_cmpr_new_unit(&cfg, &cmpr));\n\n    /* 2. 内部参考 = 50% VDD */\n    ana_cmpr_internal_ref_config_t ref_cfg = { .ref_volt = ANA_CMPR_REF_VOLT_50_PCT_VDD };\n    ESP_ERROR_CHECK(ana_cmpr_set_internal_reference(cmpr, &ref_cfg));\n\n    /* 3. 回调 + 使能 */\n    ana_cmpr_event_callbacks_t cbs = { .on_cross = on_cross };\n    ESP_ERROR_CHECK(ana_cmpr_register_event_callbacks(cmpr, &cbs, NULL));\n    ESP_ERROR_CHECK(ana_cmpr_enable(cmpr));\n}",
+      "notes": [
+        "比较器输入引脚由芯片固定（用 ana_cmpr_get_gpio 查询），不能任意映射 GPIO",
+        "仅部分芯片带模拟比较器（如 C6/H2/P4 等）"
+      ]
+    },
+    {
+      "id": "tsens",
+      "title": "温度传感器 TSENS",
+      "headers": [
+        "driver/temperature_sensor.h"
+      ],
+      "component": "esp_driver_tsens",
+      "since": "≥ v5.0",
+      "functions": [
+        {
+          "sig": "esp_err_t temperature_sensor_install(const temperature_sensor_config_t *tsens_config, temperature_sensor_handle_t *ret_tsens)",
+          "desc": "安装温度传感器（测量量程）"
+        },
+        {
+          "sig": "esp_err_t temperature_sensor_enable(temperature_sensor_handle_t tsens)",
+          "desc": "使能（开始采样）"
+        },
+        {
+          "sig": "esp_err_t temperature_sensor_get_celsius(temperature_sensor_handle_t tsens, float *out_celsius)",
+          "desc": "读取摄氏温度"
+        },
+        {
+          "sig": "esp_err_t temperature_sensor_disable(temperature_sensor_handle_t tsens)",
+          "desc": "关闭（节省功耗）"
+        },
+        {
+          "sig": "esp_err_t temperature_sensor_uninstall(temperature_sensor_handle_t tsens)",
+          "desc": "卸载释放资源"
+        }
+      ],
+      "skeleton": "#include \"driver/temperature_sensor.h\"\n#include \"esp_err.h\"\n\nvoid app_main(void)\n{\n    temperature_sensor_handle_t tsens = NULL;\n    temperature_sensor_config_t cfg = {\n        .range_min = -10,   /* 量程必须覆盖预期温度 */\n        .range_max = 80,\n    };\n    ESP_ERROR_CHECK(temperature_sensor_install(&cfg, &tsens));\n    ESP_ERROR_CHECK(temperature_sensor_enable(tsens));\n\n    float celsius = 0;\n    ESP_ERROR_CHECK(temperature_sensor_get_celsius(tsens, &celsius));\n\n    temperature_sensor_disable(tsens);\n    temperature_sensor_uninstall(tsens);\n}",
+      "notes": [
+        "读数是芯片结温，会比环境温度高；量程外的数值不可信"
+      ]
+    },
+    {
+      "id": "sdmmc",
+      "title": "SD/MMC 卡（SDMMC 主机）",
+      "headers": [
+        "driver/sdmmc_host.h"
+      ],
+      "component": "esp_driver_sdmmc",
+      "extra_components": [
+        "sdmmc",
+        "fatfs"
+      ],
+      "since": "≥ v5.0",
+      "functions": [
+        {
+          "sig": "esp_err_t esp_vfs_fat_sdmmc_mount(const char *base_path, const sdmmc_host_t *host_config, const void *slot_config, const esp_vfs_fat_mount_config_t *mount_config, sdmmc_card_t **out_card)",
+          "desc": "挂载 FAT 分区并初始化卡（最常用入口，出自 fatfs 组件 esp_vfs_fat.h）"
+        },
+        {
+          "sig": "esp_err_t sdmmc_host_init(void)",
+          "desc": "初始化 SDMMC 主机"
+        },
+        {
+          "sig": "esp_err_t sdmmc_host_init_slot(int slot, const sdmmc_slot_config_t *slot_config)",
+          "desc": "配置槽位引脚/总线宽度"
+        },
+        {
+          "sig": "esp_err_t sdmmc_card_print_info(FILE *stream, const sdmmc_card_t *card)",
+          "desc": "打印卡信息（容量/速度/CSD）"
+        },
+        {
+          "sig": "esp_err_t esp_vfs_fat_sdcard_unmount(const char *base_path, sdmmc_card_t *card)",
+          "desc": "卸载并释放卡"
+        }
+      ],
+      "skeleton": "#include \"driver/sdmmc_host.h\"\n#include \"sdmmc_cmd.h\"\n#include \"esp_vfs_fat.h\"\n#include \"esp_err.h\"\n\nvoid app_main(void)\n{\n    /* 1. 主机 + 槽位（4 线 SDMMC，引脚按板子改） */\n    sdmmc_host_t host = SDMMC_HOST_DEFAULT();\n    sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();\n    slot.width = 4;\n    slot.clk = GPIO_NUM_14;\n    slot.cmd = GPIO_NUM_15;\n    slot.d0  = GPIO_NUM_2;\n    slot.d1  = GPIO_NUM_4;\n    slot.d2  = GPIO_NUM_12;\n    slot.d3  = GPIO_NUM_13;\n    slot.flags |= SDMMC_SLOT_FLAG_INTERNAL_PULLUP;\n\n    /* 2. 挂载 FAT 文件系统（内部完成 sdmmc_card_init） */\n    const esp_vfs_fat_mount_config_t mount_cfg = {\n        .format_if_mount_failed = true,\n        .max_files = 5,\n    };\n    sdmmc_card_t *card = NULL;\n    ESP_ERROR_CHECK(esp_vfs_fat_sdmmc_mount(\"/sdcard\", &host, &slot, &mount_cfg, &card));\n    sdmmc_card_print_info(stdout, card);\n\n    /* 3. 之后按普通文件访问 /sdcard/...；卸载用 esp_vfs_fat_sdcard_unmount */\n}",
+      "notes": [
+        "esp_vfs_fat.h 属于 fatfs 组件，sdmmc_cmd.h 属于 sdmmc 组件，所以一键添加会同时写上 esp_driver_sdmmc、sdmmc、fatfs",
+        "SDMMC 的 D0~D3/CLK/CMD 引脚在芯片上是固定的（见 GPIO 矩阵），必须按板子实际接线填"
+      ]
+    },
+    {
+      "id": "sdspi",
+      "title": "SD 卡（SPI 接口）",
+      "headers": [
+        "driver/sdspi_host.h"
+      ],
+      "component": "esp_driver_sdspi",
+      "extra_components": [
+        "esp_driver_spi",
+        "sdmmc",
+        "fatfs"
+      ],
+      "since": "≥ v5.0",
+      "functions": [
+        {
+          "sig": "esp_err_t esp_vfs_fat_sdspi_mount(const char *base_path, const sdmmc_host_t *host_config, const sdspi_device_config_t *slot_config, const esp_vfs_fat_mount_config_t *mount_config, sdmmc_card_t **out_card)",
+          "desc": "挂载 FAT 并初始化卡（出自 fatfs 组件）"
+        },
+        {
+          "sig": "esp_err_t sdspi_host_init(void)",
+          "desc": "初始化 SDSPI 主机"
+        },
+        {
+          "sig": "esp_err_t sdspi_host_init_device(const sdspi_device_config_t *dev_config, sdspi_dev_handle_t *out_handle)",
+          "desc": "在 SPI 总线上注册设备（指定 CS）"
+        },
+        {
+          "sig": "esp_err_t sdspi_host_do_transaction(sdspi_dev_handle_t handle, sdmmc_command_t *cmdinfo)",
+          "desc": "发送一条 SD 命令"
+        },
+        {
+          "sig": "esp_err_t esp_vfs_fat_sdcard_unmount(const char *base_path, sdmmc_card_t *card)",
+          "desc": "卸载并释放卡"
+        }
+      ],
+      "skeleton": "#include \"driver/sdspi_host.h\"\n#include \"driver/spi_master.h\"\n#include \"sdmmc_cmd.h\"\n#include \"esp_vfs_fat.h\"\n#include \"esp_err.h\"\n\nvoid app_main(void)\n{\n    /* 1. 先初始化 SPI 总线（SD 卡挂 SPI2） */\n    spi_bus_config_t bus = {\n        .mosi_io_num = GPIO_NUM_11,\n        .miso_io_num = GPIO_NUM_13,\n        .sclk_io_num = GPIO_NUM_12,\n        .quadwp_io_num = -1,\n        .quadhd_io_num = -1,\n        .max_transfer_sz = 4096,\n    };\n    ESP_ERROR_CHECK(spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_CH_AUTO));\n\n    /* 2. 槽位配置：指定 CS */\n    sdmmc_host_t host = SDSPI_HOST_DEFAULT();\n    sdspi_device_config_t slot = SDSPI_DEVICE_CONFIG_DEFAULT();\n    slot.host_id = SPI2_HOST;\n    slot.gpio_cs = GPIO_NUM_10;\n\n    /* 3. 挂载 FAT（内部会 sdspi_host_init_device + sdmmc_card_init） */\n    const esp_vfs_fat_mount_config_t mount_cfg = {\n        .format_if_mount_failed = true,\n        .max_files = 5,\n    };\n    sdmmc_card_t *card = NULL;\n    ESP_ERROR_CHECK(esp_vfs_fat_sdspi_mount(\"/sdcard\", &host, &slot, &mount_cfg, &card));\n    sdmmc_card_print_info(stdout, card);\n}",
+      "notes": [
+        "骨架用到 spi_bus_initialize，所以一键添加会写上 esp_driver_sdspi、esp_driver_spi、sdmmc、fatfs",
+        "SPI 模式下卡片时钟通常先设 SDSPI_HOST_DEFAULT() 里的 20 MHz，接线不稳时降到 10 MHz 排查"
+      ]
+    },
+    {
+      "id": "sdm",
+      "title": "Sigma-Delta 调制器 SDM",
+      "headers": [
+        "driver/sdm.h"
+      ],
+      "component": "esp_driver_sdm",
+      "since": "≥ v5.0",
+      "functions": [
+        {
+          "sig": "esp_err_t sdm_new_channel(const sdm_config_t *config, sdm_channel_handle_t *ret_chan)",
+          "desc": "创建通道（GPIO/载波频率）"
+        },
+        {
+          "sig": "esp_err_t sdm_channel_enable(sdm_channel_handle_t chan)",
+          "desc": "使能输出"
+        },
+        {
+          "sig": "esp_err_t sdm_channel_set_duty(sdm_channel_handle_t chan, int8_t duty)",
+          "desc": "设置占空比 -128~127"
+        },
+        {
+          "sig": "esp_err_t sdm_channel_set_pulse_density(sdm_channel_handle_t chan, int8_t density)",
+          "desc": "设置脉冲密度 -128~127"
+        },
+        {
+          "sig": "esp_err_t sdm_channel_disable(sdm_channel_handle_t chan)",
+          "desc": "关闭输出"
+        }
+      ],
+      "skeleton": "#include \"driver/sdm.h\"\n#include \"esp_err.h\"\n\nvoid app_main(void)\n{\n    sdm_config_t cfg = {\n        .gpio_num       = GPIO_NUM_4,\n        .clk_src        = SDM_CLK_SRC_DEFAULT,\n        .sample_rate_hz = 1000 * 1000,   /* 载波（过采样）1 MHz */\n        .flags.invert_out = 0,\n    };\n    sdm_channel_handle_t chan = NULL;\n    ESP_ERROR_CHECK(sdm_new_channel(&cfg, &chan));\n    ESP_ERROR_CHECK(sdm_channel_enable(chan));\n\n    /* duty: -128 ≈ 0%，0 ≈ 50%，127 ≈ 100%；外接 RC 低通即得模拟电压 */\n    sdm_channel_set_duty(chan, 64);\n}",
+      "notes": [
+        "SDM 只输出 8 位脉冲密度；配合外部 RC 低通可当简易 DAC",
+        "sample_rate_hz 是载波频率，不是输出信号带宽"
+      ]
+    },
+    {
+      "id": "parlio",
+      "title": "并行 IO (PARLIO)",
+      "headers": [
+        "driver/parlio_tx.h"
+      ],
+      "component": "esp_driver_parlio",
+      "since": "≥ v5.2",
+      "functions": [
+        {
+          "sig": "esp_err_t parlio_new_tx_unit(const parlio_tx_unit_config_t *config, parlio_tx_unit_handle_t *ret_unit)",
+          "desc": "创建并行 TX 单元（位宽/引脚/时钟）"
+        },
+        {
+          "sig": "esp_err_t parlio_tx_unit_enable(parlio_tx_unit_handle_t unit)",
+          "desc": "使能"
+        },
+        {
+          "sig": "esp_err_t parlio_tx_unit_transmit(parlio_tx_unit_handle_t tx_unit, const void *payload, size_t payload_bits, const parlio_transmit_config_t *config)",
+          "desc": "并行发射数据（长度按 bit）"
+        },
+        {
+          "sig": "esp_err_t parlio_tx_unit_wait_all_done(parlio_tx_unit_handle_t tx_unit, int timeout_ms)",
+          "desc": "等待发送完成"
+        },
+        {
+          "sig": "esp_err_t parlio_tx_unit_disable(parlio_tx_unit_handle_t unit)",
+          "desc": "关闭"
+        }
+      ],
+      "skeleton": "#include \"driver/parlio_tx.h\"\n#include \"esp_err.h\"\n\nvoid app_main(void)\n{\n    /* 8 位并行输出 + 时钟；引脚按板子改 */\n    parlio_tx_unit_config_t cfg = {\n        .clk_src           = PARLIO_CLK_SRC_DEFAULT,\n        .clk_in_gpio_num   = -1,               /* 用内部时钟 */\n        .output_clk_freq_hz = 10 * 1000 * 1000,\n        .data_width        = 8,\n        .data_gpio_nums    = { 10, 11, 12, 13, 14, 15, 16, 17 },\n        .clk_out_gpio_num  = 18,\n        .valid_gpio_num    = -1,\n        .trans_queue_depth = 4,\n        .max_transfer_size = 512,\n        .dma_burst_size    = 32,\n        .sample_edge       = PARLIO_SAMPLE_EDGE_POS,\n        .bit_pack_order    = PARLIO_BIT_PACK_ORDER_LSB,\n    };\n    parlio_tx_unit_handle_t tx = NULL;\n    ESP_ERROR_CHECK(parlio_new_tx_unit(&cfg, &tx));\n    ESP_ERROR_CHECK(parlio_tx_unit_enable(tx));\n\n    uint8_t payload[8] = { 0, 1, 2, 3, 4, 5, 6, 7 };\n    parlio_transmit_config_t trans_cfg = { .idle_value = 0 };\n    ESP_ERROR_CHECK(parlio_tx_unit_transmit(tx, payload, sizeof(payload) * 8, &trans_cfg));\n    parlio_tx_unit_wait_all_done(tx, 100);\n\n    parlio_tx_unit_disable(tx);\n}",
+      "notes": [
+        "并行接收用 driver/parlio_rx.h；速率远高于普通 GPIO 翻转（LCD/并口外设常用）",
+        "仅较新芯片（如 C6/H2/P4）带 PARLIO 外设"
+      ]
+    },
+    {
+      "id": "usb_serial_jtag",
+      "title": "USB Serial/JTAG",
+      "headers": [
+        "driver/usb_serial_jtag.h"
+      ],
+      "component": "esp_driver_usb_serial_jtag",
+      "since": null,
+      "functions": [
+        {
+          "sig": "esp_err_t usb_serial_jtag_driver_install(usb_serial_jtag_driver_config_t *usb_serial_jtag_config)",
+          "desc": "安装驱动（TX/RX 环形缓冲）"
+        },
+        {
+          "sig": "int usb_serial_jtag_write_bytes(const void *src, size_t size, TickType_t ticks_to_wait)",
+          "desc": "发送数据"
+        },
+        {
+          "sig": "int usb_serial_jtag_read_bytes(void *buf, uint32_t length, TickType_t ticks_to_wait)",
+          "desc": "接收数据（超时）"
+        },
+        {
+          "sig": "esp_err_t usb_serial_jtag_wait_tx_done(TickType_t ticks_to_wait)",
+          "desc": "等待发送完成"
+        },
+        {
+          "sig": "esp_err_t usb_serial_jtag_driver_uninstall(void)",
+          "desc": "卸载驱动"
+        }
+      ],
+      "skeleton": "#include \"driver/usb_serial_jtag.h\"\n#include \"esp_err.h\"\n#include \"freertos/FreeRTOS.h\"\n#include <string.h>\n\nvoid app_main(void)\n{\n    usb_serial_jtag_driver_config_t cfg = {\n        .tx_buffer_size = 256,\n        .rx_buffer_size = 256,\n    };\n    ESP_ERROR_CHECK(usb_serial_jtag_driver_install(&cfg));\n\n    const char *msg = \"hello usb\\r\\n\";\n    usb_serial_jtag_write_bytes(msg, strlen(msg), pdMS_TO_TICKS(100));\n\n    uint8_t buf[64];\n    int n = usb_serial_jtag_read_bytes(buf, sizeof(buf), pdMS_TO_TICKS(100));\n}",
+      "notes": [
+        "只有带内置 USB Serial/JTAG 的芯片（C3/C6/S3/H2/P4 等）可用；经典 ESP32 没有",
+        "拉低 GPIO9（BOOT）复位会进入下载模式；安装驱动后与日志输出（console）的配合见 sdkconfig 的 ESP_CONSOLE 选项"
+      ]
+    }
+  ]
+}
