@@ -7,29 +7,50 @@ categories = ["tools", "frameworks"]
 icon = "icon.svg"
 engines.openidea = "^1.26"
 wasm = "dist/plugin.wasm"
+# Layer 2: only user-triggered events. No `on-event:*` (files-changed,
+# settings-changed, run-exited, terminal-exited, ...): the plugin is not
+# loaded just because a workspace is open. The on-file globs match ESP-IDF
+# specific file names only; file changes are picked up by the dashboard's
+# `resync` operation (refresh button / window focus) and Settings edits by
+# `sync_settings` inside the plugin.
 activation = [
   "on-command:*",
   "on-view:dashboard",
-  "on-event:files-changed",
-  "on-event:settings-changed",
+  "on-file:**/idf_component.yml",
+  "on-file:**/sdkconfig",
 ]
 
 [capabilities]
 required = ["project.read", "process:bash", "storage"]
-optional = ["project.write", "clipboard", "events"]
+optional = ["project.write", "clipboard"]
 
 [capabilities.reasons]
-"project.read" = "Read sdkconfig, idf_component.yml and project sources to show targets, dependencies and peripheral cheatsheets."
+"project.read" = "Read sdkconfig, idf_component.yml, CMakeLists.txt and sources to detect the project type, target, dependencies and peripheral cheatsheets."
 "process:bash" = "Run idf.py and idf_tools.py inside WSL2 through a shell wrapper that sources the ESP-IDF environment."
 "storage" = "Cache the detected IDF_PATH and IDF_TOOLS_PATH between sessions."
-"project.write" = "Edit main/idf_component.yml when removing a dependency (with automatic rollback)."
+"project.write" = "Edit idf_component.yml when removing a dependency (with automatic rollback) and main/CMakeLists.txt when adding a required driver component."
 "clipboard" = "Copy peripheral headers, code skeletons and the clangd configuration snippet."
-"events" = "Refresh targets and the dependency list when sdkconfig or idf_component.yml changes on disk."
+
+# ---------------------------------------------------------------------------
+# Layer 1: every user-visible entry is gated by the same `when` clause so the
+# IDE hides it in non-ESP-IDF projects (STM32, plain CMake, ...) before any
+# plugin code is loaded.
+#
+# Marker choice: ESP-IDF-only artifacts (`sdkconfig`, `sdkconfig.defaults`,
+# `idf_component.yml`, `main/idf_component.yml`, `dependencies.lock`), plus
+# `CMakeLists.txt` AND `main/CMakeLists.txt` for freshly created projects that
+# have no sdkconfig or component manifest yet (a plain STM32 CMake project has
+# no `main/CMakeLists.txt`, so it does not match). `when` is an existence-only
+# check; the content-aware check lives in the Rust guard (layer 4).
+# `new-project` is intentionally NOT gated: creating a project is the
+# bootstrap path out of an empty folder or any other project type.
+# ---------------------------------------------------------------------------
 
 [[contributes.commands]]
 id = "open"
 title = "ESP-IDF: Open Dashboard"
 category = "ESP-IDF"
+when = "(workspaceContains:sdkconfig || workspaceContains:sdkconfig.defaults || workspaceContains:idf_component.yml || workspaceContains:main/idf_component.yml || workspaceContains:dependencies.lock || (workspaceContains:CMakeLists.txt && workspaceContains:main/CMakeLists.txt))"
 
 [[contributes.commands]]
 id = "new-project"
@@ -40,51 +61,61 @@ category = "ESP-IDF"
 id = "set-target"
 title = "ESP-IDF: Set Target Chip…"
 category = "ESP-IDF"
+when = "(workspaceContains:sdkconfig || workspaceContains:sdkconfig.defaults || workspaceContains:idf_component.yml || workspaceContains:main/idf_component.yml || workspaceContains:dependencies.lock || (workspaceContains:CMakeLists.txt && workspaceContains:main/CMakeLists.txt))"
 
 [[contributes.commands]]
 id = "build"
 title = "ESP-IDF: Build"
 category = "ESP-IDF"
+when = "(workspaceContains:sdkconfig || workspaceContains:sdkconfig.defaults || workspaceContains:idf_component.yml || workspaceContains:main/idf_component.yml || workspaceContains:dependencies.lock || (workspaceContains:CMakeLists.txt && workspaceContains:main/CMakeLists.txt))"
 
 [[contributes.commands]]
 id = "flash"
 title = "ESP-IDF: Flash"
 category = "ESP-IDF"
+when = "(workspaceContains:sdkconfig || workspaceContains:sdkconfig.defaults || workspaceContains:idf_component.yml || workspaceContains:main/idf_component.yml || workspaceContains:dependencies.lock || (workspaceContains:CMakeLists.txt && workspaceContains:main/CMakeLists.txt))"
 
 [[contributes.commands]]
 id = "monitor"
 title = "ESP-IDF: Open Serial Monitor"
 category = "ESP-IDF"
+when = "(workspaceContains:sdkconfig || workspaceContains:sdkconfig.defaults || workspaceContains:idf_component.yml || workspaceContains:main/idf_component.yml || workspaceContains:dependencies.lock || (workspaceContains:CMakeLists.txt && workspaceContains:main/CMakeLists.txt))"
 
 [[contributes.commands]]
 id = "menuconfig"
 title = "ESP-IDF: Menuconfig"
 category = "ESP-IDF"
+when = "(workspaceContains:sdkconfig || workspaceContains:sdkconfig.defaults || workspaceContains:idf_component.yml || workspaceContains:main/idf_component.yml || workspaceContains:dependencies.lock || (workspaceContains:CMakeLists.txt && workspaceContains:main/CMakeLists.txt))"
 
 [[contributes.commands]]
 id = "reconfigure"
 title = "ESP-IDF: Reconfigure"
 category = "ESP-IDF"
+when = "(workspaceContains:sdkconfig || workspaceContains:sdkconfig.defaults || workspaceContains:idf_component.yml || workspaceContains:main/idf_component.yml || workspaceContains:dependencies.lock || (workspaceContains:CMakeLists.txt && workspaceContains:main/CMakeLists.txt))"
 
 [[contributes.commands]]
 id = "add-dependency"
 title = "ESP-IDF: Add Component Dependency…"
 category = "ESP-IDF"
+when = "(workspaceContains:sdkconfig || workspaceContains:sdkconfig.defaults || workspaceContains:idf_component.yml || workspaceContains:main/idf_component.yml || workspaceContains:dependencies.lock || (workspaceContains:CMakeLists.txt && workspaceContains:main/CMakeLists.txt))"
 
 [[contributes.commands]]
 id = "install-clangd"
 title = "ESP-IDF: Install esp-clang / Locate clangd Path"
 category = "ESP-IDF"
+when = "(workspaceContains:sdkconfig || workspaceContains:sdkconfig.defaults || workspaceContains:idf_component.yml || workspaceContains:main/idf_component.yml || workspaceContains:dependencies.lock || (workspaceContains:CMakeLists.txt && workspaceContains:main/CMakeLists.txt))"
 
 [[contributes.commands]]
 id = "reload-env"
 title = "ESP-IDF: Re-detect ESP-IDF Environment"
 category = "ESP-IDF"
+when = "(workspaceContains:sdkconfig || workspaceContains:sdkconfig.defaults || workspaceContains:idf_component.yml || workspaceContains:main/idf_component.yml || workspaceContains:dependencies.lock || (workspaceContains:CMakeLists.txt && workspaceContains:main/CMakeLists.txt))"
 
 [[contributes.commands]]
 id = "fix-usb"
 title = "ESP-IDF: Fix USB Flashing Environment (espfix)"
 category = "ESP-IDF"
+when = "(workspaceContains:sdkconfig || workspaceContains:sdkconfig.defaults || workspaceContains:idf_component.yml || workspaceContains:main/idf_component.yml || workspaceContains:dependencies.lock || (workspaceContains:CMakeLists.txt && workspaceContains:main/CMakeLists.txt))"
 
 [[contributes.keymaps]]
 command = "open"
@@ -97,6 +128,7 @@ title = "ESP-IDF"
 location = "bottom"
 group = "esp-idf"
 web = "web/index.html"
+when = "(workspaceContains:sdkconfig || workspaceContains:sdkconfig.defaults || workspaceContains:idf_component.yml || workspaceContains:main/idf_component.yml || workspaceContains:dependencies.lock || (workspaceContains:CMakeLists.txt && workspaceContains:main/CMakeLists.txt))"
 
 [[contributes.dialogs]]
 id = "new-project"
@@ -121,3 +153,4 @@ id = "target"
 text = "ESP-IDF"
 tooltip = "Current ESP-IDF target — click to open the dashboard"
 command = "open"
+when = "(workspaceContains:sdkconfig || workspaceContains:sdkconfig.defaults || workspaceContains:idf_component.yml || workspaceContains:main/idf_component.yml || workspaceContains:dependencies.lock || (workspaceContains:CMakeLists.txt && workspaceContains:main/CMakeLists.txt))"

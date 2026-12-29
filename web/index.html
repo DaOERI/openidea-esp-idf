@@ -92,6 +92,7 @@
   <button class="btn" id="usbFixBtn" title="向 ~/.bashrc 加入 alias espfix，并立即执行 sudo chmod 666 /dev/ttyUSB* /dev/ttyACM*；每次烧录前也会自动执行">一键修复 USB 烧录环境</button>
   <span class="chip" id="baudChip">@921600</span>
   <span class="grow"></span>
+  <button class="btn" id="resyncBtn" title="重新读取 sdkconfig / idf_component.yml / main/CMakeLists.txt 并刷新界面（插件已不再后台监听文件变化）">刷新</button>
   <button class="btn" id="refreshBtn">重新检测环境</button>
 </header>
 
@@ -534,6 +535,9 @@ openidea.onMessage(text => {
 });
 
 $("refreshBtn").onclick = () => send({ op: "refresh" });
+$("resyncBtn").onclick = () => send({ op: "resync" });
+// 插件已移除 files-changed 监听：回到该窗口时主动重读项目文件（sdkconfig / 依赖 / CMake）
+window.addEventListener("focus", () => send({ op: "resync" }));
 $("portSel").onchange = () => send({ op: "select-port", port: $("portSel").value });
 $("portRefresh").onclick = () => send({ op: "list-ports" });
 $("usbFixBtn").onclick = () => {

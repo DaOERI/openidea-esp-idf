@@ -11,14 +11,14 @@ mod data;
 mod deps;
 mod env;
 mod exec;
+mod gate;
 mod newproject;
 mod ports;
 mod usb;
 
 use openidea_plugin::views::{View, ViewEvent, Viewport, Views};
 use openidea_plugin::{
-    Context, Error, Event, EventKind, Invocation, NotificationLevel, Plugin, Project, host,
-    register_plugin,
+    Context, Error, Invocation, LogLevel, NotificationLevel, Plugin, Project, host, register_plugin,
 };
 use serde_json::{Value, json};
 
@@ -41,6 +41,13 @@ pub struct EspIdf {
     ports: Option<Vec<ports::PortInfo>>,
     /// Cached clangd absolute path.
     clangd_path: Option<String>,
+    /// Root path of the project this instance already verified as an ESP-IDF
+    /// project — positive cache for the per-message guard in [`gate`].
+    esp_root: Option<String>,
+    /// Fingerprint of the settings the plugin reacts to. Used to notice
+    /// changes made in Settings › Plugins › ESP-IDF now that the plugin no
+    /// longer subscribes to the `settings-changed` event.
+    settings_fingerprint: Option<String>,
 }
 
 impl EspIdf {
@@ -50,8 +57,72 @@ impl EspIdf {
         })
     }
 
+    /// Settings keys whose change invalidates cached detection state.
+    const SETTING_KEYS: [&'static str; 5] =
+        ["idfPath", "idfToolsPath", "flashPort", "flashBaud", "defaultTarget"];
+
+    fn read_settings_fingerprint() -> String {
+        Self::SETTING_KEYS
+            .iter()
+            .map(|k| host::setting_string(k).unwrap_or_default())
+            .collect::<Vec<_>>()
+            .join("\u{1f}")
+    }
+
+    /// Compensation for the removed `on-event:settings-changed`: when the user
+    /// edits one of our settings in Settings › Plugins › ESP-IDF, drop the
+    /// cached environment / port / clangd state the next time the plugin runs
+    /// (snapshot, command or view message). Without this the stale `IDF_PATH`
+    /// would linger until the user found the "重新检测环境" button.
+    fn sync_settings(&mut self) {
+        let fp = Self::read_settings_fingerprint();
+        let changed = self.settings_fingerprint.as_deref().is_some_and(|prev| prev != fp);
+        self.settings_fingerprint = Some(fp);
+        if changed {
+            self.invalidate_detection();
+        }
+    }
+
+    /// Forgets everything derived from environment / settings detection.
+    fn invalidate_detection(&mut self) {
+        self.idf_env = None;
+        self.idf_env_error = None;
+        self.port = None;
+        self.ports = None;
+        self.clangd_path = None;
+        env::invalidate_cache();
+    }
+
+    /// Layer-4 guard (see [`gate`]): confirms that the invoking window's
+    /// project really is an ESP-IDF project before doing any work.
+    ///
+    /// `plugin.toml` `when` clauses already hide the UI outside ESP-IDF
+    /// projects, but a keybinding (whose `when` cannot be set), another
+    /// plugin calling our command, or a stale web view can still reach the
+    /// handlers. Positive results are cached per project root so steady-state
+    /// view messages cost nothing; a rejection clears the cache.
+    fn ensure_esp_idf_project(&mut self, ctx: &Invocation) -> Result<(), Error> {
+        if let Some(root) = self.esp_root.clone()
+            && ctx.project().is_some_and(|p| p.root().ok().as_deref() == Some(root.as_str()))
+        {
+            return Ok(());
+        }
+        match gate::ensure_esp_idf_project(ctx) {
+            Ok(()) => {
+                self.esp_root = ctx.project().and_then(|p| p.root().ok());
+                Ok(())
+            }
+            Err(e) => {
+                self.esp_root = None;
+                Err(e)
+            }
+        }
+    }
+
     /// Detects (and caches) the ESP-IDF environment, or records the error.
     fn ensure_env(&mut self, ctx: &Invocation) -> Result<env::IdfEnv, Error> {
+        // settings may have been edited since the last call (no event any more)
+        self.sync_settings();
         if let Some(e) = &self.idf_env {
             return Ok(e.clone());
         }
@@ -89,13 +160,19 @@ impl EspIdf {
             });
     }
 
+    /// Updates the status bar entry for the invoking window only.
+    ///
+    /// The entry is declared in `plugin.toml` with a `when` clause (so it is
+    /// hidden outside ESP-IDF projects). `host::set_status_item` would create a
+    /// *global* item that ignores `when` and leak into every window once the
+    /// plugin was activated anywhere, so the window-scoped setter is used.
     fn update_status_item(&self) {
         let text = match (&self.target, &self.idf_env) {
             (Some(t), Some(_)) => format!("ESP-IDF {t}"),
             (_, Some(_)) => "ESP-IDF".to_string(),
             (_, None) => "ESP-IDF ?".to_string(),
         };
-        let _ = host::set_status_item(
+        let _ = host::set_window_status_item(
             "target",
             &openidea_plugin::StatusItem {
                 text,
@@ -113,9 +190,11 @@ impl EspIdf {
         host::setting_string("defaultTarget").filter(|s| !s.is_empty()).unwrap_or_else(|| "esp32".into())
     }
 
-    /// The full snapshot pushed to the dashboard after `hello`/`refresh` and
-    /// after every state-changing operation.
+    /// The full snapshot pushed to the dashboard after `hello`/`refresh`/
+    /// `resync` and after every state-changing operation.
     fn snapshot(&mut self, ctx: &Invocation) -> Value {
+        // pick up Settings edits even without the `settings-changed` event
+        self.sync_settings();
         let project = ctx.project();
         let env_state = match (&self.idf_env, &self.idf_env_error) {
             (Some(e), _) => json!({"ok": true, "idfPath": e.idf_path, "source": e.source}),
@@ -241,6 +320,10 @@ impl EspIdf {
         args: &[String],
         view: Option<&str>,
     ) -> Result<(), Error> {
+        // Belt and braces: every idf.py invocation funnels through here.
+        // (`new-project` creation uses `newproject::create` directly, which is
+        // the one flow that must work outside an existing ESP-IDF project.)
+        self.ensure_esp_idf_project(ctx)?;
         let idf_env = self.ensure_env(ctx)?;
         let project = Self::project(ctx)?;
 
@@ -309,21 +392,37 @@ impl EspIdf {
         }
         let op = msg.get("op").and_then(Value::as_str).unwrap_or_default();
 
+        let raw_view = view;
         // dialogs report a result; everything else belongs to the dashboard
         let view = if matches!(view, "new-project" | "add-dependency") { DASHBOARD_VIEW } else { view };
+
+        // Layer-4 guard: the dashboard and the add-dependency dialog are
+        // project-scoped. The new-project dialog is the bootstrap path — it
+        // must work from an empty folder or any other project type.
+        let bootstrap = raw_view == "new-project" && op == "new-project";
+        if !bootstrap
+            && let Err(e) = self.ensure_esp_idf_project(ctx)
+        {
+            Self::notice(Some(view), NotificationLevel::Warning, &format!("ESP-IDF 仪表盘不可用：{e}"));
+            return Ok(());
+        }
 
         match op {
             "hello" => {
                 self.push_snapshot(view, ctx);
                 Ok(())
             }
-            "refresh" => {
-                self.idf_env = None;
-                self.idf_env_error = None;
-                self.port = None;
+            "resync" => {
+                // Compensation for the removed `files-changed` event: re-read
+                // sdkconfig / idf_component.yml / main/CMakeLists.txt and
+                // rescan serial ports, keeping the detected IDF environment.
+                self.sync_settings();
                 self.ports = None;
-                self.clangd_path = None;
-                env::invalidate_cache();
+                self.push_snapshot(view, ctx);
+                Ok(())
+            }
+            "refresh" => {
+                self.invalidate_detection();
                 self.push_snapshot(view, ctx);
                 Ok(())
             }
@@ -709,15 +808,46 @@ fn valid_dependency_spec(spec: &str) -> bool {
 }
 
 impl Plugin for EspIdf {
-    fn activate(&mut self, _ctx: &Context) -> Result<(), Error> {
-        // all optional: denied `events` simply means no auto-refresh
-        let _ = host::subscribe(EventKind::FilesChanged);
-        let _ = host::subscribe(EventKind::SettingsChanged);
-        self.update_status_item();
+    /// Layer 3: activation deliberately registers nothing global.
+    ///
+    /// - Every command, the dashboard view and the status bar item are gated
+    ///   by a `when` clause in `plugin.toml`, so the IDE never shows them in
+    ///   non-ESP-IDF projects and never calls into this code from there.
+    /// - `activation` lists only user-triggered events (no global
+    ///   `on-event:*`), so the wasm module is not loaded just because a
+    ///   workspace is open.
+    /// - `Context` carries only plugin metadata and the granted capabilities —
+    ///   it has no project handle, so the project type *cannot* be inspected
+    ///   here. That check lives at the first per-window entry: every command
+    ///   handler and every dashboard message goes through
+    ///   [`EspIdf::ensure_esp_idf_project`] (layer 4) before touching state.
+    ///
+    /// Consequently there is no `host::subscribe`, no `host::set_status_item`,
+    /// and no state initialisation in this function.
+    fn activate(&mut self, ctx: &Context) -> Result<(), Error> {
+        host::log(
+            LogLevel::Debug,
+            &format!("esp-idf: activate (api {}, caps: {})", ctx.api_version, ctx.capabilities.join(",")),
+        );
         Ok(())
     }
 
     fn run_command(&mut self, id: &str, ctx: &Invocation, _arg: Option<&str>) -> Result<Option<String>, Error> {
+        // pick up Settings edits even without the `settings-changed` event
+        self.sync_settings();
+
+        // Layer-4 guard. `when` already hides these commands outside ESP-IDF
+        // projects, but a keybinding (Ctrl+Alt+E cannot carry a `when`), another
+        // plugin calling us, or a stale UI can still reach this handler.
+        // `new-project` is exempt on purpose: creating a project is how one
+        // *becomes* an ESP-IDF project, so it must work from anywhere.
+        if id != "new-project"
+            && let Err(e) = self.ensure_esp_idf_project(ctx)
+        {
+            // Friendly message instead of an error dialog; the guard logged a warn.
+            return Ok(Some(format!("已跳过 ESP-IDF 命令 {id}：{e}")));
+        }
+
         match id {
             "open" => {
                 host::reveal_view(DASHBOARD_VIEW)?;
@@ -732,12 +862,7 @@ impl Plugin for EspIdf {
                 Ok(None)
             }
             "reload-env" => {
-                self.idf_env = None;
-                self.idf_env_error = None;
-                self.port = None;
-                self.ports = None;
-                self.clangd_path = None;
-                env::invalidate_cache();
+                self.invalidate_detection();
                 match self.ensure_env(ctx) {
                     Ok(e) => {
                         Self::notice(None, NotificationLevel::Info, &format!("ESP-IDF 环境已重新定位：{}", e.idf_path));
@@ -793,29 +918,9 @@ impl Plugin for EspIdf {
         }
     }
 
-    fn handle_events(&mut self, events: &[Event], ctx: &Invocation) {
-        let mut refresh = false;
-        for event in events {
-            match event {
-                Event::FilesChanged(_) => {
-                    refresh = true;
-                }
-                Event::Other { kind, .. } if kind == "settings-changed" => {
-                    // the user may have fixed IDF_PATH / flashPort in Settings
-                    self.idf_env = None;
-                    self.idf_env_error = None;
-                    self.port = None;
-                    self.ports = None;
-                    refresh = true;
-                }
-                _ => {}
-            }
-        }
-        if refresh && ctx.project().is_some() {
-            let snapshot = self.snapshot(ctx);
-            self.push(DASHBOARD_VIEW, &snapshot);
-        }
-    }
+    // No `handle_events`: the plugin no longer subscribes to workbench events.
+    // External file edits are picked up by the dashboard's `resync` operation
+    // (refresh button / window focus), and Settings edits by `sync_settings`.
 }
 
 impl Views for EspIdf {
@@ -844,6 +949,24 @@ mod tests {
     use super::*;
     use openidea_plugin::mock::MockHost;
 
+    /// Mock host whose project looks like an ESP-IDF project (sdkconfig present).
+    fn esp_host() -> MockHost {
+        let host = MockHost::install();
+        host.add_file("sdkconfig", "CONFIG_IDF_TARGET=\"esp32\"\n");
+        host
+    }
+
+    /// Mock host whose project looks like a plain CMake project (STM32-like).
+    fn stm32_host() -> MockHost {
+        let host = MockHost::install();
+        host.add_file(
+            "CMakeLists.txt",
+            "cmake_minimum_required(VERSION 3.22)\nproject(stm32f4)\nadd_executable(fw Core/Src/main.c)\n",
+        );
+        host.add_file("main/CMakeLists.txt", "add_library(app STATIC app.c)\n");
+        host
+    }
+
     #[test]
     fn validates_dependency_specs() {
         assert!(valid_dependency_spec("espressif/mdns"));
@@ -871,7 +994,7 @@ mod tests {
 
     #[test]
     fn hello_returns_snapshot() {
-        let host = MockHost::install();
+        let host = esp_host();
         let mut plugin = EspIdf::default();
         plugin
             .on_page_message("dashboard", r#"{"v":1,"op":"hello"}"#, &host.invocation())
@@ -895,7 +1018,7 @@ mod tests {
 
     #[test]
     fn unknown_op_is_a_notice_not_an_error() {
-        let host = MockHost::install();
+        let host = esp_host();
         let mut plugin = EspIdf::default();
         plugin
             .on_page_message("dashboard", r#"{"v":1,"op":"nope"}"#, &host.invocation())
@@ -909,5 +1032,98 @@ mod tests {
         let host = MockHost::install();
         let mut plugin = EspIdf::default();
         assert!(plugin.on_page_message("dashboard", "not json", &host.invocation()).is_err());
+    }
+
+    // ---------------- project-type gate (layers 3 & 4) ----------------
+
+    #[test]
+    fn dashboard_is_refused_in_non_esp_project_with_a_logged_warning() {
+        let host = stm32_host();
+        let mut plugin = EspIdf::default();
+        plugin
+            .on_page_message("dashboard", r#"{"v":1,"op":"hello"}"#, &host.invocation())
+            .unwrap();
+        // no snapshot was pushed — only a warning notice
+        let sent = host.view_messages();
+        assert!(
+            !sent.iter().any(|(_, m)| m.contains("\"op\":\"snapshot\"")),
+            "non-ESP-IDF project must not receive a snapshot: {sent:?}"
+        );
+        assert!(sent.iter().any(|(_, m)| m.contains("ESP-IDF 仪表盘不可用")));
+        assert!(host.logs().iter().any(|(lvl, msg)| *lvl == LogLevel::Warn && msg.contains("guard")));
+    }
+
+    #[test]
+    fn commands_are_skipped_in_non_esp_project() {
+        let host = stm32_host();
+        let mut plugin = EspIdf::default();
+        let out = plugin.run_command("build", &host.invocation(), None).unwrap();
+        let msg = out.expect("a friendly message instead of an error");
+        assert!(msg.contains("已跳过 ESP-IDF 命令 build"), "{msg}");
+        // nothing was executed or revealed
+        assert!(host.revealed_views().is_empty());
+        assert!(host.logs().iter().any(|(lvl, _)| *lvl == LogLevel::Warn));
+    }
+
+    #[test]
+    fn open_works_in_esp_project() {
+        let host = esp_host();
+        let mut plugin = EspIdf::default();
+        plugin.run_command("open", &host.invocation(), None).unwrap();
+        assert_eq!(host.revealed_views(), vec![DASHBOARD_VIEW.to_string()]);
+        assert!(host.logs().iter().any(|(lvl, _)| *lvl == LogLevel::Debug));
+    }
+
+    #[test]
+    fn new_project_is_the_bootstrap_exception() {
+        // works even in a non-ESP project (and an empty folder): it is how a
+        // project becomes an ESP-IDF project
+        let host = stm32_host();
+        let mut plugin = EspIdf::default();
+        assert!(plugin.run_command("new-project", &host.invocation(), None).unwrap().is_none());
+        assert_eq!(host.revealed_views(), vec!["new-project".to_string()]);
+    }
+
+    #[test]
+    fn settings_change_invalidates_cached_detection() {
+        let host = esp_host();
+        let mut plugin = EspIdf::default();
+        plugin.sync_settings(); // baseline fingerprint
+        plugin.idf_env = Some(env::IdfEnv {
+            idf_path: "/old/esp/esp-idf".into(),
+            idf_tools_path: None,
+            source: "settings".into(),
+        });
+        host.set_setting("idfPath", "\"/new/esp/esp-idf\"");
+        plugin.sync_settings();
+        assert!(plugin.idf_env.is_none(), "editing IDF_PATH must drop the cached environment");
+        // unchanged settings keep the cache
+        plugin.idf_env = Some(env::IdfEnv {
+            idf_path: "/new/esp/esp-idf".into(),
+            idf_tools_path: None,
+            source: "settings".into(),
+        });
+        plugin.sync_settings();
+        assert!(plugin.idf_env.is_some());
+    }
+
+    #[test]
+    fn resync_reads_project_files_without_dropping_env() {
+        let host = esp_host();
+        let mut plugin = EspIdf::default();
+        plugin.idf_env = Some(env::IdfEnv {
+            idf_path: "/esp/esp-idf".into(),
+            idf_tools_path: None,
+            source: "settings".into(),
+        });
+        host.add_file("main/idf_component.yml", "dependencies:\n  idf: '>=5.0'\n");
+        plugin
+            .on_page_message("dashboard", r#"{"v":1,"op":"resync"}"#, &host.invocation())
+            .unwrap();
+        assert!(plugin.idf_env.is_some(), "resync keeps the detected environment");
+        let sent = host.view_messages();
+        let last = sent.last().unwrap();
+        let v: Value = serde_json::from_str(&last.1).unwrap();
+        assert_eq!(v["op"], "snapshot");
     }
 }
